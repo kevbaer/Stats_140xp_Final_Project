@@ -53,6 +53,11 @@ yemen <- read_excel(
     air_strike = air_operation,
     strike_type = type_of_attack
   ) |>
+  mutate(
+    date = as_date(date),
+    country = "Yemen",
+    .before = 1
+  ) |>
   select(-c(strike_link, x20))
 
 all_strikes <- bind_rows(somalia, pakistan, yemen)
@@ -69,10 +74,66 @@ How many records (typically rows – another name?), How many fields (typically 
 
 # Trends over Time
 
+### Strikes Overtime by Country
 
+```{r, echo = FALSE}
+all_strikes |>
+  mutate(year = floor_date(date, "year")) |>
+  count(country, year) |>
+  ggplot(aes(x = year, y = n, color = country)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  labs(
+    title = "Reported U.S. Strikes Over Time by Country",
+    x = "Year",
+    y = "Number of Reported Strikes",
+    color = "Country"
+  ) +
+  theme_minimal()
+```
+
+This timeline of strikes (either air or drone) by country shows a distinct cyclical pattern and clear peaks in strike activity for each country. The most strikes occur first in Pakistan around 2010, with strikes in Pakistan largely declining thereafter. Then, the next peak in strikes occured in Yemen around 2012, followed by Somalia in 2019. All strikes experienced sharp declines either in or before 2020.
 
 # Geospatial Analysis
 
 # Casualty and Human Impact Analysis
+
+```{r, echo = FALSE}
+all_strikes |>
+  group_by(country) |>
+  summarize(
+    Total_Killed = sum(minimum_people_killed, na.rm = TRUE),
+    Civilians_Killed = sum(minimum_civilians_killed, na.rm = TRUE),
+    Children_Killed = sum(minimum_children_killed, na.rm = TRUE),
+    Total_Injured = sum(minimum_people_injured, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  pivot_longer(
+    cols = -country,
+    names_to = "casualty_type",
+    values_to = "count"
+  ) |>
+  mutate(
+    casualty_type = recode(
+      casualty_type,
+      "Total_Killed" = "Total Killed (Min)",
+      "Civilians_Killed" = "Civilians Killed (Min)",
+      "Children_Killed" = "Children Killed (Min)",
+      "Total_Injured" = "Total Injured (Min)"
+    )
+  ) |>
+  ggplot(aes(x = country, y = count, fill = casualty_type)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Casualties by Country (Min. Estimates)",
+    x = "Country",
+    y = "Number of People",
+    fill = "Casualty Category"
+  ) +
+  theme_minimal()
+```
+
+Using the minimum casualty estimates, it is evident that Pakistan had the highest number of casualties (and injuries) in all categories. This makes sense and aligns with the U.S. Strikes Overtime by Country graph in Trends Overtime, as Pakistan had the highest number of total attacks so it would be reasonable to expect the highest casualties there as well. Yemen had the second highest casualties in all categories, which also aligns with how the Strikes Overtime shows that it had the second-highest attacks. Finally, there were the least casualties across all categories in Somalia, which had the least total strike activity.
+
 
 # Next Steps

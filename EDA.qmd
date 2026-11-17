@@ -3,8 +3,10 @@ title: "Exploratory Data Analysis - Drone Strike Data"
 author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
 format: pdf
 ---
+
 ```{r, echo = FALSE, message = FALSE, warning = FALSE}
-# Data Read
+# Data Read - Kevin
+knitr::opts_chunk$set(dev = "ragg_png")
 
 library(tidyverse)
 library(readxl)
@@ -61,7 +63,6 @@ yemen <- read_excel(
   select(-c(strike_link, x20))
 
 all_strikes <- bind_rows(somalia, pakistan, yemen)
-
 ```
 
 # Data Introduction
@@ -71,6 +72,46 @@ For this exploratory data analysis (EDA), our team is examining three datasets o
 # General Data Characteristics
 
 How many records (typically rows – another name?), How many fields (typically columns), What data types, How many unique values in each variable, Modes (most common), Extent of missing
+
+```{r}
+pakistan |> 
+  count(area, sort = TRUE) |> 
+  filter(n > 5)
+```
+
+In Pakistan, most strikes take place in North Waziristan, though some take place in South Waziristan.
+
+```{r}
+yemen |> 
+  count(province, sort = TRUE) |> 
+  filter(n > 5)
+```
+
+The strike locations in Yemen have more specificity/variability.
+
+```{r}
+#| echo: false
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+all_strikes |>  
+  ggplot() +
+  aes(x = maximum_people_killed - minimum_people_killed,
+      fill = country) +
+  geom_bar() + 
+  theme_bw(base_size = 16, base_family = "Barlow") +
+  facet_wrap(~country, ncol = 1) +
+  scale_x_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  scale_y_sqrt() +
+  theme(legend.position = "none", 
+        strip.background = element_rect(fill = "#ffc517")) +
+  scale_fill_manual(values = c("#5c4cfb","#2db25f","#d65616")) +
+  labs(title = "How Different are the Min and Max Death Projections?",
+       y = NULL,
+       x = "Max Deaths - Min Deaths")
+```
+
+The Pakistan data is more detailed, but the Somalia and Yemen data is more likely to be far off.
 
 # Trends over Time
 
@@ -134,6 +175,5 @@ all_strikes |>
 ```
 
 Using the minimum casualty estimates, it is evident that Pakistan had the highest number of casualties (and injuries) in all categories. This makes sense and aligns with the U.S. Strikes Overtime by Country graph in Trends Overtime, as Pakistan had the highest number of total attacks so it would be reasonable to expect the highest casualties there as well. Yemen had the second highest casualties in all categories, which also aligns with how the Strikes Overtime shows that it had the second-highest attacks. Finally, there were the least casualties across all categories in Somalia, which had the least total strike activity.
-
 
 # Next Steps

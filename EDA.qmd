@@ -4,7 +4,7 @@ author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
 format: pdf
 ---
 
-```{r, echo = FALSE, message = FALSE, warning = FALSE}
+```{r, message = FALSE, warning = FALSE}
 # Data Read - Kevin
 knitr::opts_chunk$set(dev = "ragg_png")
 
@@ -71,8 +71,6 @@ For this exploratory data analysis (EDA), our team is examining three datasets o
 
 # General Data Characteristics
 
-How many records (typically rows – another name?), How many fields (typically columns), What data types, How many unique values in each variable, Modes (most common), Extent of missing
-
 ```{r}
 pakistan |> 
   count(area, sort = TRUE) |> 
@@ -117,7 +115,7 @@ The Pakistan data is more detailed, but the Somalia and Yemen data is more likel
 
 ### Strikes Overtime by Country
 
-```{r, echo = FALSE}
+```{r}
 all_strikes |>
   mutate(year = floor_date(date, "year")) |>
   count(country, year) |>
@@ -135,11 +133,9 @@ all_strikes |>
 
 This timeline of strikes (either air or drone) by country shows a distinct cyclical pattern and clear peaks in strike activity for each country. The most strikes occur first in Pakistan around 2010, with strikes in Pakistan largely declining thereafter. Then, the next peak in strikes occured in Yemen around 2012, followed by Somalia in 2019. All strikes experienced sharp declines either in or before 2020.
 
-# Geospatial Analysis
-
 # Casualty and Human Impact Analysis
 
-```{r, echo = FALSE}
+```{r}
 all_strikes |>
   group_by(country) |>
   summarize(
@@ -175,5 +171,3 @@ all_strikes |>
 ```
 
 Using the minimum casualty estimates, it is evident that Pakistan had the highest number of casualties (and injuries) in all categories. This makes sense and aligns with the U.S. Strikes Overtime by Country graph in Trends Overtime, as Pakistan had the highest number of total attacks so it would be reasonable to expect the highest casualties there as well. Yemen had the second highest casualties in all categories, which also aligns with how the Strikes Overtime shows that it had the second-highest attacks. Finally, there were the least casualties across all categories in Somalia, which had the least total strike activity.
-
-# Next Steps

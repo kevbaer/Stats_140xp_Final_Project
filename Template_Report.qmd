@@ -1,0 +1,53 @@
+---
+title: "Report Template"
+editor: visual
+author:
+  - name: Kevin Baer
+    email: kevinbaer@ucla.edu
+    affiliations: 
+      - id: ucla
+        name: UCLA
+  - name: Mikey Chen
+    email: mchen123@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Molly Kim
+    email:  mollykim@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Connor Davidson
+    email:  cdavidson2024@gmail.com
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Angie Sun
+    email:  angiesun@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+number-sections: true
+thanks: |
+  Quarto template from Andrew Heiss <https://github.com/andrewheiss/hikmah-academic-quarto>.
+format:
+  hikmah-pdf: default
+---
+
+## Team Photo
+
+![](images/clipboard-1197546814.png){fig-align="center" width="480"}
+
+## Sample Running Code
+
+```{r}
+# R Code!
+c(3,5,6) * c(4,7,2)
+```
+
+```{python}
+# Python Code
+import numpy as np
+
+np.array([3,5,6]) * np.array([4,7,2])
+```

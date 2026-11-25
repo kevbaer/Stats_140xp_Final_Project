@@ -1,0 +1,526 @@
+---
+title: "Exploratory Data Analysis - Drone Strike Data"
+author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
+format: pdf
+---
+```{r, echo = FALSE, message = FALSE, warning = FALSE}
+# Data Read
+
+library(tidyverse)
+library(dplyr)
+library(readxl)
+library(janitor)
+library(sf)
+
+somalia <- read_excel(
+  "raw_data/us-strikes-in-somalia-2007-to-present.xlsx",
+  sheet = "All US actions"
+) |>
+  clean_names() |>
+  rename(ID = x1) |>
+  select(-c(strike_link, x19)) |>
+  mutate(date = as_date(date)) |>
+  mutate(country = "Somalia", .before = 1)
+
+pakistan <- read_excel(
+  "raw_data/cia-and-us-military-drone-strikes-in-pakistan-2004-to-present.xlsx",
+  sheet = "Drone strikes data"
+) |>
+  clean_names() |>
+  mutate(index = as.numeric(index)) |>
+  mutate(ID = str_glue("PAK{str_pad(index, 3, pad = '0')}"), .before = 1) |>
+  mutate(country = "Pakistan", .before = 1) |>
+  rename_with(~ str_remove(.x, "_reported")) |>
+  rename(
+    president_number = strike_id,
+    minimum_people_injured = minimum_injured,
+    maximum_people_injured = maximum_injured,
+    minimum_people_killed = minimum_total_people_killed,
+    maximum_people_killed = maximum_total_people_killed,
+  ) |>
+  mutate(date = as_date(date)) |>
+  select(-c(strike_link, x14, index))
+
+yemen <- read_excel(
+  "raw_data/us-strikes-in-yemen-2002-to-present.xlsx",
+  sheet = "All US actions"
+) |>
+  clean_names() |>
+  rename_with(~ str_remove(.x, "_reported")) |>
+  rename(
+    ID = strike_id,
+    confirmed_possible_us_strike = confirmed_possible_us_attack,
+    minimum_strikes = minimum_number_of_strikes,
+    maximum_strikes = maximum_number_of_strikes,
+    air_strike = air_operation,
+    strike_type = type_of_attack
+  ) |>
+  mutate(
+    date = as_date(date),
+    country = "Yemen",
+    .before = 1
+  ) |>
+  select(-c(strike_link, x20))
+
+all_strikes <- bind_rows(somalia, pakistan, yemen)
+
+```
+
+# Geospatial Analysis
+
+```{r}
+yemen_geojson <- st_read("raw_data/yemen_admin1.geojson")
+pakistan_geojson <- st_read("raw_data/pakistan_admin2.geojson")
+somalia_geojson <- st_read("raw_data/somalia_admin2.geojson")
+```
+
+
+### Yemen Data
+
+```{r}
+yemen_governorates <- matrix(c(rep("Abyan", 5), "Yemen", "Across central Yemen", "Across Yemen", "Multiple provinces",
+                            rep("Ad Dali'", 9), 
+                            rep("Aden", 9),
+                            rep("Al Bayda", 4), "Badya", "Bayda", "Yemen", "Across central Yemen", "Multiple provinces",
+                            rep("Al Hodeidah", 9),
+                            rep("Al Jawf", 9),
+                            rep("Al Maharah", 9),
+                            rep("Al Mahwit", 9),
+                            rep("Amran", 9),
+                            rep("Dhamar", 8), "Damar", 
+                            rep("Hadramawt", 5), "Hadramout", "Hadaramout", "Hadhramout", "Across Yemen",
+                            rep("Hajjah", 9),
+                            rep("Ibb", 9),
+                            rep("Lahj", 8), "Lahij",
+                            rep("Ma'rib", 6), "Marib", "Mareb", "Across Yemen",
+                            rep("Raymah", 9),
+                            rep("Sa'dah", 8), "Saada",
+                            rep("Sana'a", 8), "Sanaa", 
+                            rep("Sana'a City", 9),
+                            rep("Shabwah", 2), "Shabwa", "Southern Yemen", "Yemen", "Across central Yemen", "Central Yemen", "Across Yemen", "Multiple provinces",
+                            rep("Socotra", 9),
+                            rep("Ta'iz", 8), "^-"),
+                          ncol = 9,
+                          byrow = TRUE)
+
+unknown_dates <- as.Date(c("2017-03-31", "2017-04-24", "2017-09-16", "2017-10-19", "2018-01-29",
+                           "2018-02-28", "2018-04-30", "2018-06-23", "2018-06-30", "2018-08-14"))
+
+# 2017-03-31 <- Abyan				
+# 2017-04-24 <- Hadramawt				
+# 2017-09-16 <- Ma'rib				
+# 2017-10-19 <- Al Bayda	 			
+# 2018-01-29 <- Al Bayda				
+# 2018-02-28 <- Al Bayda				
+# 2018-04-30 <- Hadramawt				
+# 2018-06-23 <- Al Bayda				
+# 2018-06-30 <- Shabwah 				
+# 2018-08-14 <- Shabwah
+
+for (i in 1:nrow(yemen_governorates)) {
+        matches <- grepl(paste(yemen_governorates[i,], collapse = "|"), yemen$province)
+        yemen$province[matches] <- yemen_governorates[i,1]
+}
+
+yemen <- yemen |> rename(Governorate = province)
+
+yemen[yemen$date %in% unknown_dates & yemen$Governorate == "Unknown","Governorate"] <- c("Abyan", "Hadramawt", "Ma'rib", "Al Bayda", "Al Bayda", "Al Bayda", "Hadramawt", "Al Bayda", "Shabwah", "Shabwa")
+```
+
+```{r}
+yemen_total <- yemen |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+yemen_bush <- yemen |>
+          filter(date < "2009-1-20") |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+          
+yemen_obama <- yemen |>
+          filter(date >= "2009-1-20", date < "2017-1-20") |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+yemen_trump <- yemen |>
+          filter(date >= "2017-1-20") |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+# yemen_total_map <- full_join(yemen_geojson,
+#   yemen_total,
+#   by = c("adm1_name" = "Governorate")) |>
+#           mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
+# 
+# p <- ggplot(data = yemen_total_map) +
+#   geom_sf(aes(fill = `Drone Strikes`)) +
+#   scale_fill_gradient2(
+#     low = "yellow",
+#     high = "red",
+#     midpoint = 0, # Crucial: defines the zero/center anchor
+#     guide = "colourbar",
+#     name = "Strikes"
+#   ) +
+#   labs(title = "U.S. Strikes in Yemen by Governorate") +
+#   theme_minimal()
+# 
+# p
+```
+
+
+
+### Pakistan Data
+
+Note: All operations conducted in Pakistan were done via drone strike, utilizing either the MQ-1 "Predator" or MQ-9 "Reaper."
+
+```{r}
+pakistan_districts <- matrix(c(rep("South Waziristan", 3),
+                              rep("North Waziristan", 3), 
+                              rep("Bajaur", 2), "Bajaur Agency",
+                              rep("Bannu", 2), "Bannu Frontier Agency",
+                              "Kurram", "Kurram Agency", "Unclear",
+                              rep("Orakzai", 2), "Orakzai Agency",
+                              rep("Khyber", 2), "Khyber Agency",
+                              "Hangu", "Khyber Pakhtunkhwa province", "Hangu district",
+                              "Lower Dir", "North/South Waziristan", "ShawalPalgai area, Thesil Makin",
+                              rep("Nushki", 2), "Balochistan"),
+                             ncol = 3,
+                             byrow = TRUE)
+
+for (i in 1:nrow(pakistan_districts)) {
+        matches <- grepl(paste(pakistan_districts[i,], collapse = "|"), pakistan$area)
+        pakistan$area[matches] <- pakistan_districts[i,1]
+        if (i == 1) {
+               pakistan$area <- gsub("^South", "South", pakistan$area, fixed = TRUE)   
+        }
+}
+
+pakistan <- pakistan |> rename(District = area)
+
+pakistan_total <- pakistan |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+pakistan_bush <- pakistan |>
+          filter(date < "2009-1-20") |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+          
+pakistan_obama <- pakistan |>
+          filter(date >= "2009-1-20", date < "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+pakistan_trump <- pakistan |>
+          filter(date >= "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+# pakistan_total_map <- full_join(pakistan_geojson,
+#   pakistan_total,
+#   by = c("shapeName" = "District")) |>
+#           mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
+# 
+# p <- ggplot(data = pakistan_total_map) +
+#   geom_sf(aes(fill = `Drone Strikes`)) +
+#   scale_fill_gradient2(
+#     low = "yellow",
+#     high = "red",
+#     midpoint = 0, # Crucial: defines the zero/center anchor
+#     guide = "colourbar",
+#     name = "Strikes"
+#   ) +
+#   labs(title = "U.S. Strikes in Pakistan by District") +
+#   theme_minimal()
+# 
+# p
+```
+
+
+
+### Somalia Data
+
+```{r}
+somalia_geojson <- somalia_geojson[-c(1, 15),]
+
+unique(somalia$location)
+
+sort(somalia_geojson$DISTRICT)
+
+somali_districts <- list(c("Adan Yabaal"),
+                         c("Afgooye", "Afgoye", "Elasha Biyaha", "Awdhegle", "Tortoroow", "Bariire", "Basra village", "25 kilometers west of Mogadishu", "50 kilometers west of Mogadishu", "Vicinity of Awdheegle, Lower Shabelle", "Vicinity of Basra", "Vicinity of Tortoroow", "Baled Amin, lower Shabelle", "Vicinity of Beled Amin South", "Bacaw"), 
+                         c("Afmadow", "Hayo", "Hayo, Garer, Bankajirow and Badmadow, Ras Kamboni", "Dhobley", "Juba", "50 kilometres north of Kismayo", "50 kilometres northwest of Kismayo, Lower Juba", "Vicinity of Awdeegle, 50 km west of Mogadishu", "Awdheegle, lower Shabelle region", "Vicinity of Wadajir"),
+                         c("Baardheere", "Abaq Xaluul"),
+                         c("Badhaadhe", "Ras Kamboni", "Waldena"), 
+                         c("Baidoa"),
+                         c("Baki"),
+                         c("Balcad", "Jamecco, Middle Shabelle"), 
+  c("Bandarbayla"),
+  c("Baraawe", "Barawe", "40 kilometres northeast of Kismayo"), 
+  c("Belet Weyne", "Vicinity of Shebeeley, Hiran Region", "Rural location, 23 miles east of Beledweyne, Hiran Region", "Vicinity of Shebeeley, Hiran Region, Somalia", "Vicinity of Hiran"), 
+  c("Belet Xaawo"),
+  c("Berbera"),
+  c("Borama"),
+  c("Bossaso"),
+  c("Bu'aale", "Vicinity of Dujuuma"), 
+  c("Bulo Burti", "Yasooman", "Raso Camp"), 
+  c("Burco"),
+  c("Burtinle"),
+  c("Buuhoodle"),
+  c("Buur Hakaba", "Near Lebede"), 
+  c("Cabudwaaq"),
+  c("Cadaado"),
+  c("Cadale"),
+  c("Caluula"),
+  c("Caynabo"),
+  c("Ceel Afweyn"),
+  c("Ceel Barde"),
+  c("Ceel Buur"),
+  c("Ceel Dheer"),
+  c("Ceerigaabo"),
+  c("Dhuusamarreeb", "Dusa Marreb"), 
+  c("Diinsoor", "Dinsoor", "Vicinity of Dheerow Sanle, Lower Shabelle", "Vicinity of Yaaq Braawe, Bay Region"), 
+  c("Doolow"),
+  c("El Waq"),
+  c("Eyl"),
+  c("Gabiley"),
+  c("Galdogob"),
+  c("Galkaacyo", "Galcayo, Galmudug"), 
+  c("Garbahaarey"),
+  c("Garowe"),
+  c("Hargeysa"),
+  c("Hobyo", "El Burr, Galmudug", "Vicinity of Debatscile"), 
+  c("Iskushuban", "Bargal", "Gumh", "Vicinity of Xiriiro, Bari region", "Ameyra village, Golis Mountains", "Golis Mountains"),
+  c("Jalalaqsi"),
+  c("Jamaame", "Kamsuuma", "40 kilometres northeast of Kismayo", "Vicinity of Araara, Lower Juba region", "Vicinity of Baqdaad, Lower Juba region", "Kobon", "Janaale, Lower Shabelle", "Vicinity of Janaale, 75 km southwest of Mogadishu", "Vicinity of Malayle, Lower Juba region", "Vicinity of Jamaame, Lower Juba Region", "Near Bangeeni", "Near Jamaame"), 
+  c("Jariiban"),
+  c("Jilib", "Jillib", "Vicinity of Jilib"), 
+  c("Jowhar"),
+  c("Kismayo", "Gaduug", "Luglaw", "Gaduud", "30 miles northwest of Kismayo", "51 kilometers northwest of Kismayo", "Northwest of Kismayo, lower Juba province", "Vicinity of Beer Xaani"), 
+  c("Kurtunwaarey", "Kunyo-Barow", "Kuntuwarey", "Jana Cabdalle", "Near Kunya Barrow, Lower Shabelle", "Vicinity of Kunya Barrow", "Kunyow Barrow, 250km southwest of Mogadishu", "Garowle, Lower Shabelle region", "Vicinity of Kunyo Barrow", "Near Kunyo Barrow", "near Qunyo Barrow", "Qunyo Barrow", "Vicinity of Qunyo Barrow"), 
+  c("Laas Caanood"),
+  c("Laasqoray", "26 miles southwest of Bosasso", "24 miles southwest of Bosasso"), 
+  c("Lughaye"),
+  c("Luuq"),
+  c("Marka", "Kunyo Barrow", "30 miles southwest of Mogadishu", "40 kilometers southwest of Mogadishu", "Vicinity of Gandarshe", "Vicinity of Gandarshe, Lower Shabelle Region", "Gandarshe, Lower Shabelle", "Caliyoow Barrow"), 
+  c("Mogadishu"),
+  c("Owdweyne"), 
+  c("Qandala"),
+  c("Qansax Dheere"),
+  c("Qardho"),
+  c("Qoryooley", "Hawai, Lower Shabelle", "Dar es Salam village, Lower Shabelle", "Leego, Lower Shabelle", "Idow Jalad, Lower Shabelle", "Mubarak, Lower Shabelle", "Vicinity of Leego, Bay Region", "Vicinity of Dara Salaam, Lower Shabelle Region", "Vicinity of Huley, Lower Shabelle region", "near Ugungi, Lower Shabelle"), 
+  c("Rab Dhuure"),
+  c("Saakow", "Sakow", "Vicinity of Saakow"), 
+  c("Sablaale", "Dugule"),
+  c("Sheikh"),
+  c("Taleex"),
+  c("Tayeeglow"),
+  c("Waajid"),
+  c("Wanle Weyne", "Balad Amin", "Gobanale", "Baledogle"), 
+  c("Xarardheere", "Haradere, Galmudug", "Vicinity of Quy Cad, Mudug", "Vicinity of Haradere, Galmudug", "Vicinity of Quy Cad, Near Debatscile, Mudug region"), 
+  c("Xudun"),
+  c("Xudur"),
+  c("Zeylac"))
+
+for (i in 1:length(somali_districts)) {
+        matches <- grepl(paste(somali_districts[[i]], collapse = "|"), somalia$location)
+        somalia$location[matches] <- somali_districts[[i]][1]
+}
+
+unknown_locations <- unique(somalia$location[!(somalia$location %in% somalia_geojson$DISTRICT)])
+
+locations <- c("Afgooye", "Jilib", "Jamaame", "Baardheere", "Diinsoor", "Jamaame", "Kismayo", "Marka",
+               "Diinsoor", "Afgooye", "Mogadishu", "Afgooye", "Kurtunwaarey", "Kurtunwaarey", "Afgooye", "Buur Hakaba",
+               "Qoryooley", "Bossaso", "Buur Hakaba", "Bossaso", "Afgooye", "Wanle Weyne", "Qoryooley", "Qoryooley")
+
+somalia[somalia$location %in% unknown_locations,]$location <- locations
+
+somalia <- somalia |> rename(District = location)
+
+somalia_total <- somalia |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+somalia_bush <- somalia |>
+          filter(date < "2009-1-20") |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+          
+somalia_obama <- somalia |>
+          filter(date >= "2009-1-20", date < "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+somalia_trump <- somalia |>
+          filter(date >= "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_civilians_killed),
+                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+# somalia_total_map <- full_join(somalia_geojson,
+#   somalia_total,
+#   by = c("DISTRICT" = "District")) |>
+#           mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
+# 
+# p <- ggplot(data = somalia_total_map) +
+#   geom_sf(aes(fill = `Strikes`)) +
+#   scale_fill_gradient2(
+#     low = "yellow",
+#     high = "red",
+#     midpoint = 0, # Crucial: defines the zero/center anchor
+#     guide = "colourbar",
+#     name = "Strikes"
+#   ) +
+#   labs(title = "U.S. Strikes in Somalia by District") +
+#   theme_minimal()
+# 
+# p
+
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

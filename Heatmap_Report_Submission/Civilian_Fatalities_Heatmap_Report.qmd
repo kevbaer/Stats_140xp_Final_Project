@@ -1,0 +1,49 @@
+---
+title: "Geographic Distribution of Civilian Fatalities"
+subtitle: "Research Question 2"
+author: "Molly Kim"
+format:
+  pdf:
+    pdf-engine: xelatex
+    geometry: margin=0.9in
+    number-sections: false
+    fig-pos: H
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+## Research Question 2
+
+**Which areas in each given country were more likely to see higher numbers of civilian casualties?**
+
+### Methods
+
+To examine the geographic distribution of civilian fatalities, we created separate heatmaps for Pakistan, Somalia, and Yemen. We grouped the strike records by district for Pakistan and Somalia and by governorate for Yemen. Before mapping the data, we standardized location names and matched them to the geographic boundary data where possible. For each region, we calculated the total number of civilian fatalities by summing the maximum reported estimates across individual strikes.
+
+We then used a color gradient to visualize these totals, with darker red indicating higher reported fatalities. We also applied a square-root color scale to make differences between regions easier to see, while areas without matched strike records were shown in gray. Since each country uses a different color scale, we focus on comparing the distribution of reported civilian fatalities within each country rather than comparing color intensities across countries.
+
+### Results
+
+The heatmaps show that reported civilian fatalities were not evenly distributed within each country. Instead, higher totals were concentrated in certain regions, although the patterns differed by country.
+
+In Pakistan, North Waziristan had the highest total of maximum reported civilian fatalities (634), followed by South Waziristan (204) and Bajaur (106). These districts are located relatively close to one another in northwestern Pakistan, suggesting that the higher reported casualty totals were concentrated in this part of the country.
+
+![Geographic distribution of maximum reported civilian fatalities by district in Pakistan.](pakistan_heatmap.png){#fig-pakistan width=95%}
+
+In Somalia, Afmadow had the highest total (51), followed by Afgooye and Qoryooley, both with 17. Compared with Pakistan, the regions with higher reported fatalities appeared to be more spread out across southern Somalia, although some of these areas were still located relatively close to one another.
+
+![Geographic distribution of maximum reported civilian fatalities by district in Somalia.](somalia_heatmap.png){#fig-somalia width=95%}
+
+In Yemen, Abyan had the highest total (148), followed by Al Bayda (90) and Shabwah (31). These regions are located in the southern and central parts of the country. Unlike Pakistan, where the highest totals were concentrated in a relatively small area, Yemen showed reported civilian fatalities across a broader geographic region.
+
+![Geographic distribution of maximum reported civilian fatalities by governorate in Yemen.](yemen_heatmap.png){#fig-yemen width=95%}
+
+### Interpretation and Limitations
+
+Overall, the heatmaps suggest that reported civilian fatalities were concentrated in particular geographic areas rather than being evenly distributed within each country. One interesting difference is that Pakistan showed a more localized concentration of higher casualty totals, while Somalia and Yemen showed fatalities across several regions.
+
+However, these maps are descriptive and do not necessarily mean that strikes in these regions were more likely to cause civilian casualties. Higher regional totals could also be explained by a greater number of strikes rather than higher fatalities per strike. In addition, our analysis relies on reported casualty estimates, and some strike locations could not be matched to specific geographic regions. Differences in administrative unit sizes also limit direct comparisons between countries.
+
+Although the heatmaps help us identify where higher numbers of civilian fatalities were reported, they do not tell us whether these geographic patterns are statistically significant. Therefore, we can compare these findings with the spatial autocorrelation analysis to better understand whether the observed concentrations also show statistically significant geographic clustering.

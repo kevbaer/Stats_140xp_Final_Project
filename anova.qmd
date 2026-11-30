@@ -1,0 +1,521 @@
+---
+title: "RQ1: Civilian Casualties by Strike Type (ANOVA)"
+author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
+format: pdf
+execute:
+  echo: false
+  message: false
+  warning: false
+---
+
+```{r, echo = FALSE}
+# Data Read - Kevin (same as EDA.qmd)
+knitr::opts_chunk$set(dev = "ragg_png")
+
+library(tidyverse)
+library(readxl)
+library(janitor)
+
+somalia <- read_excel(
+  "raw_data/us-strikes-in-somalia-2007-to-present.xlsx",
+  sheet = "All US actions"
+) |>
+  clean_names() |>
+  rename(ID = x1) |>
+  select(-c(strike_link, x19)) |>
+  mutate(date = as_date(date)) |>
+  mutate(country = "Somalia", .before = 1)
+
+pakistan <- read_excel(
+  "raw_data/cia-and-us-military-drone-strikes-in-pakistan-2004-to-present.xlsx",
+  sheet = "Drone strikes data"
+) |>
+  clean_names() |>
+  mutate(index = as.numeric(index)) |>
+  mutate(ID = str_glue("PAK{str_pad(index, 3, pad = '0')}"), .before = 1) |>
+  mutate(country = "Pakistan", .before = 1) |>
+  rename_with(~ str_remove(.x, "_reported")) |>
+  rename(
+    president_number = strike_id,
+    minimum_people_injured = minimum_injured,
+    maximum_people_injured = maximum_injured,
+    minimum_people_killed = minimum_total_people_killed,
+    maximum_people_killed = maximum_total_people_killed,
+  ) |>
+  mutate(date = as_date(date)) |>
+  select(-c(strike_link, x14, index))
+
+yemen <- read_excel(
+  "raw_data/us-strikes-in-yemen-2002-to-present.xlsx",
+  sheet = "All US actions"
+) |>
+  clean_names() |>
+  rename_with(~ str_remove(.x, "_reported")) |>
+  rename(
+    ID = strike_id,
+    confirmed_possible_us_strike = confirmed_possible_us_attack,
+    minimum_strikes = minimum_number_of_strikes,
+    maximum_strikes = maximum_number_of_strikes,
+    air_strike = air_operation,
+    strike_type = type_of_attack
+  ) |>
+  mutate(
+    date = as_date(date),
+    country = "Yemen",
+    .before = 1
+  ) |>
+  select(-c(strike_link, x20))
+
+all_strikes <- bind_rows(somalia, pakistan, yemen)
+```
+
+```{r, echo = FALSE}
+library(car)
+library(broom)
+library(knitr)
+
+set.seed(140)  # permutation tests below are reproducible
+
+# Tables: plain pandoc tables (no forced wrapping), blanks instead of NA
+options(knitr.table.format = "simple", knitr.kable.NA = "")
+
+# p-value formatters: fmt_p() for text ("p = 0.012"), fmt_p_tab() for tables ("0.012")
+fmt_p_tab <- function(p) {
+  if_else(p < 0.001, "< 0.001", formatC(p, format = "f", digits = 3))
+}
+fmt_p <- function(p) {
+  if_else(p < 0.001, "p < 0.001", paste0("p = ", formatC(p, format = "f", digits = 3)))
+}
+
+# Short strike-type labels for wide tables
+short_names <- c(
+  "Drone strike" = "Drone",
+  "Air or drone (unspecified)" = "Air or drone (unspec.)",
+  "Crewed air or missile strike" = "Crewed air / missile",
+  "Ground or joint operation" = "Ground / joint"
+)
+```
+
+```{r}
+# First-listed type: text before the first line break, minus any ", Possible ..." tail
+classify_strike <- function(x) {
+  first <- str_to_lower(str_squish(str_extract(x, "^[^\n]+")))
+  first <- str_remove(first, ",\\s*possible.*$")
+  case_when(
+    str_detect(first, "air or drone|drone or air") ~ "Air or drone (unspecified)",
+    str_detect(first, "drone") ~ "Drone strike",
+    str_detect(first, "ground") ~ "Ground or joint operation",
+    str_detect(first, "airstrike|air strike|ac-130|helicopter|cruise|naval") ~
+      "Crewed air or missile strike"
+  )
+}
+
+group_levels <- c(
+  "Drone strike", "Air or drone (unspecified)",
+  "Crewed air or missile strike", "Ground or joint operation"
+)
+
+somalia_yemen <- all_strikes |>
+  filter(country != "Pakistan") |>
+  mutate(
+    first_type = str_squish(str_extract(strike_type, "^[^\n]+")),
+    strike_group = factor(classify_strike(strike_type), levels = group_levels),
+    country = factor(country)
+  )
+
+# Main analysis sample: confirmed U.S. strikes only
+strikes <- somalia_yemen |>
+  filter(confirmed_possible_us_strike == "Confirmed")
+
+# Every record has a group and a response value
+stopifnot(!anyNA(somalia_yemen$strike_group), !anyNA(strikes$minimum_civilians_killed))
+
+crewed <- filter(somalia_yemen, strike_group == "Crewed air or missile strike")
+crewed_total <- nrow(crewed)
+crewed_possible <- sum(crewed$confirmed_possible_us_strike == "Possible")
+```
+
+```{r}
+# ---- All results are computed here, before any text uses them -----------------
+
+# Descriptive statistics by strike type
+desc <- strikes |>
+  group_by(strike_group) |>
+  summarise(
+    n = n(),
+    mean = mean(minimum_civilians_killed),
+    sd = sd(minimum_civilians_killed),
+    median = median(minimum_civilians_killed),
+    max = max(minimum_civilians_killed),
+    pct_any = 100 * mean(minimum_civilians_killed > 0)
+  )
+
+# Planned one-way ANOVA and its assumption checks
+anova_fit <- aov(minimum_civilians_killed ~ strike_group, data = strikes)
+anova_tab <- tidy(anova_fit)
+eta_sq <- anova_tab$sumsq[1] / sum(anova_tab$sumsq)
+
+shapiro <- shapiro.test(residuals(anova_fit))
+sd_ratio <- max(desc$sd) / min(desc$sd)
+levene <- leveneTest(minimum_civilians_killed ~ strike_group, data = strikes, center = mean)
+
+# Permutation F test: the ANOVA F statistic for strike type (after country, if a
+# block is given), with the p-value from shuffling the strike-type labels
+# (only within each country, if a block is given)
+f_stat <- function(y, g, block = NULL) {
+  fit <- if (is.null(block)) lm(y ~ g) else lm(y ~ block + g)
+  tail(anova(fit)[["F value"]], 2)[1]
+}
+
+perm_test <- function(y, g, block = NULL, B = 5000) {
+  observed <- f_stat(y, g, block)
+  permuted <- replicate(B, {
+    g_star <- if (is.null(block)) sample(g) else {
+      idx <- ave(seq_along(g), block, FUN = function(i) i[sample.int(length(i))])
+      g[idx]
+    }
+    f_stat(y, g_star, block)
+  })
+  list(statistic = observed, p.value = (sum(permuted >= observed) + 1) / (B + 1))
+}
+
+y <- strikes$minimum_civilians_killed
+g <- strikes$strike_group
+
+# Tests that do not rely on normality / equal variances
+welch <- oneway.test(minimum_civilians_killed ~ strike_group, data = strikes, var.equal = FALSE)
+kw <- kruskal.test(minimum_civilians_killed ~ strike_group, data = strikes)
+perm <- perm_test(y, g)
+perm_country <- perm_test(y, g, block = strikes$country)
+any_civ <- fisher.test(table(g, y > 0), simulate.p.value = TRUE, B = 10000)
+
+# Pairwise follow-ups
+wilcox_pairs <- pairwise.wilcox.test(y, g, p.adjust.method = "holm", exact = FALSE)
+tukey <- TukeyHSD(anova_fit)
+
+# Sensitivity checks
+# (a) include strikes marked only as "Possible" U.S. strikes
+kw_all <- kruskal.test(minimum_civilians_killed ~ strike_group, data = somalia_yemen)
+perm_all <- perm_test(somalia_yemen$minimum_civilians_killed, somalia_yemen$strike_group)
+# (b) drop the single deadliest strike
+top_strike <- strikes |> slice_max(minimum_civilians_killed, n = 1)
+strikes_drop <- strikes |> filter(ID != top_strike$ID)
+kw_drop <- kruskal.test(minimum_civilians_killed ~ strike_group, data = strikes_drop)
+perm_drop <- perm_test(strikes_drop$minimum_civilians_killed, strikes_drop$strike_group)
+```
+
+```{r}
+# ---- Figure: civilians killed by strike type ------------------------------------
+# Saved twice at different sizes: one for the report, one for the poster.
+strike_plot <- function(base_size = 11, wrap = 16) {
+  s <- base_size / 11  # scale points with the text size
+  ggplot(strikes, aes(x = strike_group, y = minimum_civilians_killed)) +
+    geom_boxplot(outlier.shape = NA, fill = "#E5F1FB", colour = "#2774AE",
+                 width = 0.6, linewidth = 0.5 * s) +
+    geom_jitter(width = 0.2, height = 0, alpha = 0.35, size = 1.5 * s, colour = "#005587") +
+    geom_point(data = desc, aes(y = mean), shape = 23, size = 3.2 * s,
+               fill = "#FFD100", colour = "black") +
+    scale_y_continuous(trans = "log1p", breaks = c(0, 1, 2, 5, 10, 20, 40)) +
+    scale_x_discrete(labels = scales::label_wrap(wrap)) +
+    labs(x = NULL, y = "Minimum civilians killed\nper strike") +
+    theme_minimal(base_size = base_size) +
+    theme(panel.grid.minor = element_blank())
+}
+
+ggsave("images/anova_strike_type.png", strike_plot(11, 16),
+       width = 6.5, height = 4, dpi = 300, device = ragg::agg_png, bg = "white")
+ggsave("poster/images/anova_strike_type.png", strike_plot(20, 16),
+       width = 10, height = 4, dpi = 300, device = ragg::agg_png, bg = "white")
+```
+
+**Research question 1:** Which strike types result in the highest number of civilian casualties?
+
+**Response:** minimum reported civilians killed per strike (`minimum_civilians_killed`).
+**Factor:** strike type. The first section is a summary written for the report and poster; the full write-up follows it. All code is in `anova.qmd`.
+
+# Summary for the report and poster
+
+```{r}
+#| results: asis
+# The summary below is written once and used twice: it is printed here and saved
+# to anova_summary.md for copying into the report and poster. Numbers update
+# automatically on every render; if the analysis changes, re-read the wording too.
+
+p_txt <- function(p) {
+  if (p < 0.001) "p < 0.001" else paste0("p = ", formatC(p, format = "f", digits = 3))
+}
+pct_of <- function(group) desc$pct_any[desc$strike_group == group]
+unspec <- "Air or drone (unspecified)"
+crewed_name <- "Crewed air or missile strike"
+
+others_pct <- desc$pct_any[desc$strike_group != unspec]
+pw <- tidy(wilcox_pairs)
+unspec_pairs <- pw |> filter(group1 == unspec | group2 == unspec)
+other_pairs <- pw |> filter(group1 != unspec, group2 != unspec)
+unspec_p <- if (max(unspec_pairs$p.value) < 0.001) {
+  "all Holm-adjusted p < 0.001"
+} else {
+  paste0("largest Holm-adjusted p = ", formatC(max(unspec_pairs$p.value), format = "f", digits = 3))
+}
+other_p <- paste0("smallest adjusted p = ", formatC(min(other_pairs$p.value), format = "f", digits = 3))
+
+summary_table <- desc |>
+  transmute(strike_group, n, mean = round(mean, 2), max, pct_any = round(pct_any, 1)) |>
+  kable(format = "simple", col.names = c("Strike type", "Strikes", "Mean", "Max",
+                                         "% killing 1+ civilian")) |>
+  paste(collapse = "\n")
+
+v <- list(
+  n = nrow(strikes),
+  crewed_possible = crewed_possible, crewed_total = crewed_total,
+  unspec_pct = sprintf("%.1f%%", pct_of(unspec)),
+  crewed_pct = sprintf("%.1f%%", pct_of(crewed_name)),
+  others_range = sprintf("%.0f–%.0f%%", min(others_pct), max(others_pct)),
+  W = sprintf("%.2f", shapiro$statistic), shapiro_p = p_txt(shapiro$p.value),
+  sd_ratio = round(sd_ratio),
+  F = sprintf("F(%d, %d) = %.2f", anova_tab$df[1], anova_tab$df[2], anova_tab$statistic[1]),
+  anova_p = p_txt(anova_tab$p.value[1]), eta = sprintf("%.3f", eta_sq),
+  eta_pct = round(100 * eta_sq),
+  kw = sprintf("$\\chi^2$(%d) = %.2f", kw$parameter, kw$statistic), kw_p = p_txt(kw$p.value),
+  perm_p = p_txt(perm$p.value), perm_country_p = p_txt(perm_country$p.value),
+  welch = sprintf("F(%d, %.1f) = %.2f", welch$parameter[1], welch$parameter[2], welch$statistic),
+  welch_p = p_txt(welch$p.value),
+  crewed_mean = sprintf("%.2f", desc$mean[desc$strike_group == crewed_name]),
+  crewed_n = desc$n[desc$strike_group == crewed_name],
+  top_date = format(top_strike$date, "%B %Y"), top_place = top_strike$location,
+  top_country = top_strike$country, top_n = top_strike$minimum_civilians_killed,
+  kw_sens_p = p_txt(max(kw_all$p.value, kw_drop$p.value)),
+  perm_all_p = p_txt(perm_all$p.value), perm_drop_p = p_txt(perm_drop$p.value)
+)
+
+summary_md <- glue::glue_data(v, .open = "<<", .close = ">>", r"--[
+*Use this section when writing the report and poster. The same text is saved as `anova_summary.md`, so it can be copied without the inline R code. The figure is saved as `images/anova_strike_type.png` for the report and `poster/images/anova_strike_type.png` for the poster. The RQ1 text now in `Template_Report.qmd` is the proposal's plan, written in the future tense; the Methods paragraph below describes what was actually done.*
+
+**Bottom line.** Strike types differ in civilian harm mainly in *how often* a strike kills any civilians. Strikes whose platform the sources could not identify (air or drone) killed civilians in <<unspec_pct>> of cases, compared with <<others_range>> for the other types. Evidence that *average* death tolls differ by strike type is not robust.
+
+## Methods (for the report)
+
+To compare civilian casualties across strike types, we analyzed the <<n>> strikes in Somalia and Yemen that the source records as confirmed U.S. strikes. Pakistan was excluded because its dataset does not record strike type. Strikes recorded only as possible U.S. strikes were also excluded, because confirmation status overlapped heavily with strike type: <<crewed_possible>> of the <<crewed_total>> crewed airstrike records were unconfirmed. Using the first attack type listed for each strike, we grouped the roughly 50 recorded descriptions into four types: drone strikes, air or drone strikes with an unspecified platform, crewed air or missile strikes, and ground or joint operations. The response was the minimum reported number of civilians killed per strike. We fit the planned one-way ANOVA and checked its assumptions with residual plots, the Shapiro–Wilk test and Levene's test. Because the casualty counts were mostly zeros with a few very large values, we also used methods that do not assume normality or equal variances: Welch's ANOVA, the Kruskal–Wallis test, and permutation F tests with 5,000 shuffles of the strike-type labels, one of which shuffled labels only within each country. Pairwise differences were assessed with Wilcoxon rank-sum tests with Holm-adjusted p-values.
+
+## Results (for the report)
+
+For every strike type, the median strike reported no civilian deaths (@tbl-anova-strike, @fig-anova-strike). The share of strikes that killed at least one civilian ranged from <<unspec_pct>> for air or drone strikes with an unspecified platform to <<crewed_pct>> for crewed air or missile strikes. The ANOVA assumptions were not met: the residuals were strongly non-normal (Shapiro–Wilk W = <<W>>, <<shapiro_p>>), and the largest group standard deviation was about <<sd_ratio>> times the smallest. The planned ANOVA found a difference in mean civilian deaths across strike types, <<F>>, <<anova_p>>, $\eta^2$ = <<eta>>, meaning strike type explained about <<eta_pct>>% of the variation. Methods that do not rely on those assumptions agreed that strike types differ (Kruskal–Wallis <<kw>>, <<kw_p>>; permutation test <<perm_p>>; within-country permutation test <<perm_country_p>>). However, Welch's ANOVA, which allows unequal variances, was not significant, <<welch>>, <<welch_p>>. In pairwise tests, strikes with an unspecified platform killed fewer civilians than each of the other three types (<<unspec_p>>), while drone strikes, crewed air or missile strikes, and ground or joint operations could not be distinguished from one another (<<other_p>>). The highest average, <<crewed_mean>> civilians per crewed air or missile strike, came from only <<crewed_n>> strikes and was driven largely by the <<top_date>> strike in <<top_place>>, <<top_country>> (<<top_n>> civilians killed). Conclusions were unchanged when unconfirmed strikes were included (permutation test <<perm_all_p>>) and when that strike was removed (<<perm_drop_p>>); the Kruskal–Wallis test gave <<kw_sens_p>> in both cases.
+
+<<summary_table>>
+
+: Minimum reported civilians killed per strike by strike type (confirmed U.S. strikes, Somalia and Yemen). The median is 0 for every type. The last column is the share of strikes that killed at least one civilian. {#tbl-anova-strike}
+
+![Minimum reported civilians killed per strike by strike type (confirmed U.S. strikes, Somalia and Yemen). Each dot is one strike; gold diamonds mark group means. The y-axis uses a log(1 + x) scale so that zeros stay visible.](images/anova_strike_type.png){#fig-anova-strike width="100%" fig-pos="H"}
+
+## Interpretation and limitations (for the discussion)
+
+Strike type is associated with civilian harm mainly through how often a strike kills any civilians, not through consistently larger death tolls. The higher averages for crewed air or missile strikes and ground operations rest on a few catastrophic events in small groups. Casualty counts are minimum reported estimates. Most strikes with an unspecified platform took place in Somalia, where few civilian deaths are reported, so differences in reporting between the two countries may contribute, even though the within-country test still found a difference. Two strike types have only about 20 strikes each, and grouping relied on the first attack type listed in each record.
+
+## For the poster
+
+**Methods bullets** (replace the planned RQ1 bullets):
+
+- <<n>> confirmed U.S. strikes in Somalia and Yemen, grouped into 4 strike types; Pakistan excluded (no strike-type variable).
+- Response: minimum reported civilians killed per strike.
+- One-way ANOVA, plus Welch, Kruskal–Wallis and permutation tests, because the counts are mostly zeros with a few extreme values.
+
+**Results bullets:**
+
+- The median strike killed **0** reported civilians for every strike type.
+- Strike types differ (Kruskal–Wallis <<kw_p>>; permutation <<perm_p>>), mainly in **how often** a strike kills any civilians: <<unspec_pct>> (air or drone, unspecified) to <<crewed_pct>> (crewed air or missile).
+- Differences in **average** deaths are not robust (Welch <<welch_p>>) and are driven by a few catastrophic strikes.
+
+**Figure** (replaces the `fig-strike` placeholder in `poster/group2_poster.qmd`):
+
+~~~typst
+#figure(
+  image("images/anova_strike_type.png", width: 100%),
+  kind: image,
+  caption: [Minimum reported civilians killed per strike, by strike type.
+    Gold diamonds mark group means.],
+) <fig-strike>
+~~~
+]--")
+
+writeLines(summary_md, "anova_summary.md")
+cat("\n", summary_md, "\n", sep = "")
+```
+
+{{< pagebreak >}}
+
+# 1. Analysis sample and strike-type groups
+
+Decisions made before any testing:
+
+1. **Pakistan is excluded.** Its dataset has no strike-type variable, so any type would be assumed rather than recorded. Pakistan is still covered by RQ2.
+2. **Strike type is built from the `strike_type` text**, not the `drone_strike` 0/1 flag, because the flag codes identical descriptions both ways (e.g., "US air or drone strike" is coded 1 forty-two times and 0 thirty-one times). We use the **first type listed** in each entry and ignore any "Possible ..." alternatives that follow it.
+3. The ~50 raw descriptions collapse into four groups (the full mapping is in the Appendix):
+   - **Drone strike:** the first-listed type names a drone.
+   - **Air or drone (unspecified):** the source could not say whether a drone or a crewed aircraft was used.
+   - **Crewed air or missile strike:** airstrikes, AC-130 gunships, helicopters, cruise missiles and naval bombardment.
+   - **Ground or joint operation:** U.S. or joint raids, including Somali ground operations with U.S. air support.
+4. **Only strikes the source marks as *Confirmed* U.S. strikes are analyzed.** @tbl-sample shows why: `r crewed_possible` of the `r crewed_total` crewed airstrike records are only *possible* U.S. strikes. Many may not be U.S. actions at all, and including them would mix confirmation status into the strike-type comparison. Including them is checked as a sensitivity analysis in Section 5.
+
+```{r}
+#| label: tbl-sample
+#| tbl-cap: "Strike records in Somalia and Yemen by strike type, confirmation status and country."
+somalia_yemen |>
+  count(strike_group, confirmed_possible_us_strike) |>
+  pivot_wider(names_from = confirmed_possible_us_strike, values_from = n, values_fill = 0) |>
+  left_join(
+    strikes |>
+      count(strike_group, country) |>
+      pivot_wider(names_from = country, values_from = n, values_fill = 0),
+    by = "strike_group"
+  ) |>
+  kable(col.names = c("Strike type", "Confirmed", "Possible",
+                      "Somalia (confirmed)", "Yemen (confirmed)"))
+```
+
+The analysis sample has **`r nrow(strikes)` confirmed U.S. strikes**. The two smaller groups (`r sum(strikes$strike_group == "Crewed air or missile strike")` and `r sum(strikes$strike_group == "Ground or joint operation")` strikes) are small enough that a few events can move their averages.
+
+# 2. Distribution of civilian casualties by strike type
+
+```{r}
+#| label: tbl-desc
+#| tbl-cap: "Minimum reported civilians killed per strike, confirmed U.S. strikes."
+desc |>
+  kable(
+    digits = c(0, 0, 2, 2, 0, 0, 1),
+    col.names = c("Strike type", "n", "Mean", "SD", "Median", "Max",
+                  "% with 1+ civilian killed")
+  )
+```
+
+In every group, the typical (median) strike reports **zero** civilian deaths, and a handful of strikes report many (see @fig-anova-strike in the summary). Groups differ in two ways: how *often* a strike kills any civilians (the last column of @tbl-desc), and how large the rare high-casualty events are.
+
+# 3. Checking the ANOVA assumptions
+
+```{r}
+#| label: fig-diagnostics
+#| fig-pos: "H"
+#| fig-cap: "Residual diagnostics for the one-way ANOVA."
+#| fig-width: 8
+#| fig-height: 3.8
+par(mfrow = c(1, 2))
+plot(anova_fit, which = 1:2)
+```
+
+| Assumption | Check | Result | Met? |
+|---|---|---|---|
+| Normal residuals | Q-Q plot, Shapiro–Wilk | W = `r round(shapiro$statistic, 2)`, `r fmt_p(shapiro$p.value)`; heavy right tail in Q-Q plot | **No** |
+| Equal variances | Largest SD / smallest SD; Levene (mean-centered) | SD ratio = `r round(sd_ratio, 1)`; F = `r round(levene[1, "F value"], 2)`, `r fmt_p(levene[1, "Pr(>F)"])` | **No** |
+| Independence | Study design | Each record is a separate strike, but strikes in the same campaign or place may share conditions | Approximately |
+
+The response is a count that is mostly zeros with a few very large values, so both normality and equal variance fail badly. The groups are also unbalanced (n from `r min(desc$n)` to `r max(desc$n)`), which makes ANOVA less robust to these violations. We therefore report the planned ANOVA but base conclusions on methods that do not need these assumptions.
+
+*Note on Levene's test:* the default median-centered version (`center = median`) reproduces the ANOVA F exactly here. Every group's median is 0, so it ends up testing the raw counts again rather than their spread. The mean-centered version is used instead.
+
+# 4. Results
+
+## 4.1 Planned one-way ANOVA
+
+```{r}
+anova_tab |>
+  mutate(term = c("Strike type", "Residuals"), p.value = fmt_p_tab(p.value)) |>
+  kable(digits = c(0, 0, 1, 2, 2, 0),
+        col.names = c("Term", "df", "Sum Sq", "Mean Sq", "F", "p-value"))
+```
+
+The planned ANOVA finds a significant difference in mean civilian deaths across strike types, F(`r anova_tab$df[1]`, `r anova_tab$df[2]`) = `r round(anova_tab$statistic[1], 2)`, `r fmt_p(anova_tab$p.value[1])`, with $\eta^2$ = `r round(eta_sq, 3)`. Strike type explains about `r round(100 * eta_sq)`% of the variation in civilian deaths. Because the assumptions in Section 3 fail, this p-value should not be taken at face value.
+
+## 4.2 Methods that do not rely on the failed assumptions
+
+```{r}
+tibble(
+  Test = c("Welch's ANOVA", "Kruskal-Wallis", "Permutation F",
+           "Permutation F, within country", "Fisher's exact"),
+  `What it compares` = c(
+    "Means; unequal variances allowed",
+    "Distributions (ranks)",
+    "F statistic; no normality needed",
+    "F statistic; adjusted for country",
+    "Share with 1+ civilian killed"
+  ),
+  Statistic = c(
+    sprintf("F(%d, %.1f) = %.2f", welch$parameter[1], welch$parameter[2], welch$statistic),
+    sprintf("Chi-sq(%d) = %.2f", kw$parameter, kw$statistic),
+    sprintf("F = %.2f", perm$statistic),
+    sprintf("F = %.2f", perm_country$statistic),
+    ""
+  ),
+  `p-value` = fmt_p_tab(c(welch$p.value, kw$p.value, perm$p.value,
+                          perm_country$p.value, any_civ$p.value))
+) |>
+  kable(caption = "Tests that do not assume normal residuals or equal variances.")
+```
+
+Permutation tests shuffle the strike-type labels 5,000 times to see how large an F statistic chance alone produces. They use the ANOVA's F statistic but take the p-value from the shuffles instead of the F distribution, so normality is not needed. Strictly, their null hypothesis is that strike type makes no difference to the distribution at all, which is stronger than "equal means." The within-country version only shuffles labels inside Somalia and inside Yemen, so a difference between the two countries cannot drive the result.
+
+## 4.3 Which strike types differ?
+
+```{r}
+tidy(wilcox_pairs) |>
+  transmute(
+    Comparison = paste(short_names[group1], "vs.", short_names[group2]),
+    `Holm-adjusted p` = fmt_p_tab(p.value)
+  ) |>
+  kable(caption = "Pairwise Wilcoxon rank-sum tests (follow-up to Kruskal-Wallis).")
+```
+
+```{r}
+tidy(tukey) |>
+  separate(contrast, into = c("a", "b"), sep = "-") |>
+  transmute(
+    Comparison = paste(short_names[a], "minus", short_names[b]),
+    estimate, conf.low, conf.high,
+    adj.p.value = fmt_p_tab(adj.p.value)
+  ) |>
+  kable(digits = 2,
+        col.names = c("Comparison", "Diff.", "Lower 95%", "Upper 95%", "Adj. p"),
+        caption = "Tukey HSD (follow-up to the planned ANOVA; assumes equal variances).")
+```
+
+# 5. Sensitivity checks
+
+```{r}
+tibble(
+  Analysis = c("Main analysis (confirmed strikes)",
+               "Including 'Possible' U.S. strikes",
+               "Dropping the deadliest strike"),
+  n = c(nrow(strikes), nrow(somalia_yemen), nrow(strikes_drop)),
+  `Kruskal-Wallis p` = fmt_p_tab(c(kw$p.value, kw_all$p.value, kw_drop$p.value)),
+  `Permutation F p` = fmt_p_tab(c(perm$p.value, perm_all$p.value, perm_drop$p.value))
+) |>
+  kable(caption = "Do the conclusions change under different analysis choices?")
+```
+
+The deadliest strike in the sample is the `r format(top_strike$date, "%B %Y")` `r tolower(as.character(top_strike$strike_group))` in `r top_strike$location`, `r top_strike$country` (`r top_strike$minimum_civilians_killed` civilians killed, minimum estimate).
+
+# 6. Key findings
+
+- **Most strikes kill no reported civilians, whatever the type.** The median is 0 in every group. Between `r round(min(desc$pct_any))`% and `r round(max(desc$pct_any))`% of strikes in each group killed at least one civilian.
+- **Strike types do differ.** The planned ANOVA is significant, but its assumptions are badly violated. The conclusion still holds with methods that do not need those assumptions: Kruskal–Wallis (`r fmt_p(kw$p.value)`), a permutation F test (`r fmt_p(perm$p.value)`), and the same test within country (`r fmt_p(perm_country$p.value)`). Strike type explains about `r round(100 * eta_sq)`% of the variation; most of the variation is between individual strikes, not between types.
+- **"Air or drone (unspecified)" strikes have the fewest civilian casualties.** In the pairwise Wilcoxon tests they differ from each of the other three types. Drone strikes, crewed air or missile strikes, and ground or joint operations cannot be distinguished from each other.
+- **The crewed air or missile group has the highest average, but that rests on a few events.** Its mean comes from `r desc$n[desc$strike_group == "Crewed air or missile strike"]` strikes and is driven by the deadliest strike in the data. Welch's ANOVA, which allows unequal variances, is not significant (`r fmt_p(welch$p.value)`). So the evidence that *average* casualties differ is weaker than the evidence that the *distributions* differ.
+
+**Limitations.**
+
+- Casualty counts are *minimum* reported estimates.
+- Most "air or drone (unspecified)" strikes are in Somalia, where few civilian deaths are reported. The within-country permutation test still finds a difference, but different reporting by country cannot be fully ruled out.
+- Grouping uses the first-listed strike type, and two groups are small.
+
+# Appendix: strike-type mapping
+
+```{r}
+#| label: tbl-mapping
+#| tbl-cap: "First-listed strike description and the group it was assigned to (all Somalia and Yemen records)."
+somalia_yemen |>
+  count(strike_group, first_type, name = "Records") |>
+  arrange(strike_group, desc(Records)) |>
+  mutate(
+    strike_group = short_names[as.character(strike_group)],
+    first_type = str_trunc(first_type, 55)
+  ) |>
+  kable(col.names = c("Group", "First-listed strike type", "Records"))
+```

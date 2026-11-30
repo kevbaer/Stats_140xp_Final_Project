@@ -1,0 +1,194 @@
+---
+title: |-
+  **Limiting Civilian Casualties in\
+  Middle Eastern Military Strikes**
+format:
+  poster-typst:
+    size: "36x24"
+    poster-authors: "Connor Davidson, Angie Sun, Molly Kim, Kevin Baer, Mikey Chen"
+    departments: "Department of Statistics & Data Science"
+    institution-logo: "images/UCLAStats.png"
+    univ-logo-scale: "100"
+    univ-logo-column-size: "10"
+    title-column-size: "22"
+    title-font-size: "64"
+    authors-font-size: "32"
+    footer-text: "STATS 140XP · Statistical Consulting · Fall 2026"
+    footer-url: "https://statistics.ucla.edu/"
+    footer-emails: "Group 2 · Progress Check-In"
+    footer-color: "2774AE"
+    footer-textcolor: "FFFFFF"
+    keywords: ["Civilian casualties", "Counterterrorism strikes", "ANOVA", "Spatial autocorrelation", "Moran's I"]
+knitr:
+  opts_chunk:
+    dev: "ragg_png"
+    dpi: 300
+---
+
+```{=typst}
+// ---- Poster styling helpers -------------------------------------------
+#let ucla-blue = rgb("#2774AE")
+#let ucla-darkblue = rgb("#005587")
+#let ucla-lightblue = rgb("#E5F1FB")
+#let ucla-gold = rgb("#FFD100")
+#let ucla-lightgold = rgb("#FFF6CC")
+
+#set text(size: 18pt)
+#set par(spacing: 0.85em)
+#show heading: set text(fill: ucla-darkblue)
+
+// Clean table style: shaded bold header row, no grid lines.
+#set table(stroke: none, inset: (x: 10pt, y: 8pt), fill: (x, y) => if y == 0 { ucla-lightblue })
+#show table.cell.where(y: 0): set text(weight: "bold")
+
+// Big-number callout used in the Data section.
+#let stat(num, label) = align(center)[
+  #text(size: 46pt, weight: "bold", fill: ucla-blue)[#num] \
+  #text(size: 16pt)[#label]
+]
+
+// Dashed box that marks where a figure will go once it is made.
+#let placeholder(height: 4in, body) = block(
+  width: 100%,
+  height: height,
+  fill: luma(246),
+  stroke: (paint: luma(165), thickness: 2pt, dash: "dashed"),
+  radius: 10pt,
+  align(center + horizon, text(size: 18pt, fill: luma(110), style: "italic", body)),
+)
+```
+
+# Background
+
+Following 9/11, the U.S. launched military operations against Islamist terrorist groups in **Pakistan, Yemen, and Somalia**, mostly using remote methods such as drone strikes and cruise missile attacks. These have resulted in civilian casualties across hundreds of strikes. Knowing which attack types correspond to the highest number and rate of civilian casualties can help U.S. military planners make more careful considerations.
+
+## Prior Work
+
+-   **Crawford (2020):** looser rules of engagement in Afghanistan (2017) meant more weapons released from the air and more civilian casualties.
+-   **Avram (2013):** ANOVA on Iraq War deaths; civilian casualties weakly negatively correlated with U.S. forces killed in action (p \< 0.05).
+-   **Johnston & Sarbahi (2016):** spatial-lag model with two-level fixed effects; drone strikes decreased terrorist attacks in the immediate area.
+
+# Research Questions
+
+::: {.block fill="ucla-lightblue" inset="18pt" radius="10pt" stroke="(left: 8pt + ucla-blue)" width="100%"}
+Few statistical works isolate the specific **operational** and **geographic** drivers of civilian harm. We examine U.S. strikes across both method and location:
+
+**RQ1.** Which strike types result in the highest number of civilian casualties?
+
+**RQ2.** Which areas in each given country were more likely to see higher numbers of civilian casualties?
+:::
+
+# Data
+
+```{=typst}
+#v(6pt)
+#grid(
+  columns: (1fr, 1fr, 1fr, 1fr),
+  gutter: 10pt,
+  stat("944", "strike records"),
+  stat("21", "fields"),
+  stat("782", "unique dates"),
+  stat("488", "unique locations"),
+)
+#v(10pt)
+```
+
+| Country  | Records | Strike type recorded?            | Planned spatial unit         |
+|----------------|----------:|----------------------------------|--------------------------------|
+| Pakistan |     430 | No separate variable             | Province                     |
+| Somalia  |     190 | Yes, with overlapping categories | Region (mapped from towns)   |
+| Yemen    |     324 | Yes, with overlapping categories | Province                     |
+
+: Combined dataset of U.S. strikes by country. {#tbl-data}
+
+-   Datasets were collected separately, so fields differ (*area* only for Pakistan, *province* for Yemen), driving most missing values. Casualty variables have **no missing values**.
+-   Location names need standardizing: Hadhramaut appears as *Hadhramout* and *Hadramout*, and some strikes span multiple locations.
+
+```{=typst}
+#colbreak()
+```
+
+# Methods
+
+## RQ1: Strike Type, One-Way ANOVA
+
+-   **Response:** minimum reported civilian casualties per event. **Factor:** strike type.
+-   First determine which strike-type categories can be reliably compared: Pakistan has no strike-type variable, and Somalia and Yemen include overlapping or uncertain classifications.
+-   Examine distributions, outliers, and variability within each strike type to check ANOVA assumptions; consider alternative methods if they are not met.
+-   If significant, run follow-up comparisons to identify which strike types differ.
+
+$$
+H_0: \mu_1 = \mu_2 = \cdots = \mu_k \qquad H_A: \text{at least one } \mu_j \text{ differs}
+$$
+
+```{=typst}
+#figure(
+  placeholder(height: 3.4in)[Figure in progress \ Civilian casualties by strike type],
+  kind: image,
+  caption: [Distribution of minimum reported civilian casualties within each strike type.],
+) <fig-strike>
+```
+
+## RQ2: Location, Spatial Autocorrelation
+
+-   Three **separate country-level** analyses, since the countries are not contiguous and record subnational geography differently.
+-   Units: province for Pakistan and Yemen; administrative regions for Somalia, mapped from town-level locations after standardizing spellings.
+-   Neighbors: row-standardized, first-order **Queen contiguity** weights $w_{ij}$.
+
+$$
+I = \frac{n}{\sum_i \sum_j w_{ij}} \cdot \frac{\sum_i \sum_j w_{ij}(x_i - \bar{x})(x_j - \bar{x})}{\sum_i (x_i - \bar{x})^2}
+$$
+
+-   **Global Moran's I** tests whether similar casualty levels cluster near each other.
+-   **Local Moran's I (LISA)** pinpoints high-casualty hotspots surrounded by high-casualty neighbors.
+-   **Heatmaps** of total civilian casualties per region (minimum estimates), compared with the spatial results to see whether high-casualty areas are significantly clustered.
+
+# References {.unnumbered}
+
+```{=typst}
+#set text(size: 14pt)
+#set par(justify: false, hanging-indent: 0.4in, spacing: 0.6em)
+```
+
+Avram, M. (2013). Civilian Deaths and the Iraq War: Who is Responsible? *Journal of Purdue Undergraduate Research*, *3*(1).
+
+Crawford, N. (2020). *Afghanistan's Rising Civilian Death Toll Due to Airstrikes, 2017-2020*. Watson Institute for International and Public Affairs.
+
+Johnston, P. B., & Sarbahi, A. K. (2016). The Impact of US Drone Strikes on Terrorism in Pakistan. *International Studies Quarterly*, *60*(2), 203--219.
+
+Mwatana for Human Rights (2026). Deaths and Human Costs of U.S. Airstrikes on Civilian Populations in Yemen (December 2023 - May 2025). Watson Institute for International and Public Affairs.
+
+```{=typst}
+#set text(size: 18pt)
+#set par(justify: true, hanging-indent: 0pt, spacing: 0.85em)
+#colbreak()
+```
+
+# Geographic Patterns
+
+```{=typst}
+#figure(
+  placeholder(height: 3.3in)[Heatmap in progress \ Pakistan],
+  kind: image,
+  caption: [Total civilian casualties by province, Pakistan.],
+) <fig-pakistan>
+
+#figure(
+  placeholder(height: 3.3in)[Heatmap in progress \ Somalia],
+  kind: image,
+  caption: [Total civilian casualties by administrative region, Somalia.],
+) <fig-somalia>
+
+#figure(
+  placeholder(height: 3.3in)[Heatmap in progress \ Yemen],
+  kind: image,
+  caption: [Total civilian casualties by province, Yemen.],
+) <fig-yemen>
+```
+
+# Potential Impacts
+
+::: {.block fill="ucla-lightgold" inset="18pt" radius="10pt" stroke="(left: 8pt + ucla-gold)" width="100%"}
+-   **Strike type:** commanders can favor lower-impact options, and a significant casualty gap supports stricter oversight and authorization sign-offs for higher-risk strike types.
+-   **Geography:** planners can tailor civilian-protection protocols to hotspots instead of blanket rules, and aid organizations can prioritize medical infrastructure and supplies in heavily affected regions.
+:::

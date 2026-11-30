@@ -1,0 +1,125 @@
+---
+title: "Limiting Civilian Casualties in Middle Eastern Military Strikes"
+editor: visual
+author:
+  - name: Kevin Baer
+    email: kevinbaer@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Mikey Chen
+    email: mchen123@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Molly Kim
+    email:  mollykim@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Connor Davidson
+    email:  cdavidson2024@gmail.com
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Angie Sun
+    email:  angiesun@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+number-sections: false
+thanks: |
+  Quarto template from Andrew Heiss <https://github.com/andrewheiss/hikmah-academic-quarto>.
+format:
+  hikmah-pdf: default
+---
+
+## Introduction
+
+Following 9/11, the U.S. launched a number of military operations with the goal of eliminating Islamist terrorist groups around the globe. While the invasion of Afghanistan in 2001 is the most well-known, other operations were conducted in Pakistan, Yemen, and Somalia. One notable example of these operations was Operation Neptune Spear in May 2011, which resulted in the killing of Osama Bin Laden at a compound in Islamabad, Pakistan. Most strikes in these countries, however, occurred using remote methods such as drone strikes and cruise missile attacks. These methods and others, however, have resulted in civilian casualties across hundreds of strikes. The Kunduz hospital airstrike in October 2015, when a U.S. Air Force AC-130 attacked a trauma center and killed 42 civilians, including medical personnel, is an unfortunate example. As such, understanding which attack types correspond to the highest number and rate of civilian casualties can help U.S. military planners make more careful considerations.
+
+## Literature Review
+
+Existing research on civilian casualties of U.S. strikes has centered primarily on summary statistics in service of a broader analysis, although there has been some statistical research concerning civilian casualties as part of the war on terror. As an example of the former, one study from the Watson Institute for International and Public Affairs at Brown University (Crawford, 2020) analyzed the impact of rules of engagement on civilian casualties in Afghanistan. The rules of engagement were quantified by the number of weapons released from the air, as looser rules allowed for a higher number of releases while tighter rules minimized the number allowed. Overall, they found that with the loosening of the rules in 2017, the number of releases increased rapidly, with the number of civilian casualties increasing in tandem. A similar study (Mwatana for Human Rights, 2026) analyzed civilian casualties as a consequence of U.S. strikes in Yemen between 2023 and 2025 as part of operations against the Houthis. Unlike the previous study, this one was more concerned with the outcomes of U.S. operations, including damage to civilian infrastructure.
+
+One of the first instances of statistical analysis of civilian casualties was a 2013 study (Avram, 2013), which looked at causes of death during the Iraq War. Correlations were analyzed using ANOVA to determine which groups were responsible (ex. Iraqi forces, U.S. forces, and insurgent forces), and subsequently which groups were the most responsible based on the correlations. Using this method, it was determined that civilian casualties were weakly negatively correlated with U.S. forces killed in action (p \< 0.05). More relevant, however, was a study (Johnston & Sarbahi, 2016) which took a much more statistical approach in identifying the impacts of drone strikes on terrorist attacks in Pakistan. The study identified the inadequacies of a traditional two-level fixed effects model, and as such constructed a spatial-lag model with two-level fixed effects to account for spatial correlations. While the results themselves did not make any suggestions about the impacts of drone strikes on civilian casualties, the methodology proved useful in finding that killing terrorist leaders decreased attack lethality, and similarly that drone strikes decreased the number of terrorist attacks in an immediate area.
+
+## Research Questions
+
+Given how few statistical works have focused on isolating the specific operational and geographic drivers of civilian harm, our goal in this study is to directly address this gap by examining U.S. strikes across both method and location. As such, our research questions are as follows:
+
+1.  Which strike types result in the highest number of civilian casualties?
+2.  Which areas in each given country were more likely to see higher numbers of civilian casualties?
+
+## Data Characteristics
+
+Our combined dataset contains a total of 944 records from three countries: Pakistan (430), Somalia (190), and Yemen (324), with 21 fields in total. The dataset includes different types of variables, such as categorical variables for country, location, and strike type, numerical variables for casualty estimates, and dates for when each event occurred. We also looked at the number of unique values in each field. For example, there are 782 unique dates and 488 unique locations, which shows that some events occurred on the same dates or in the same locations. The way the locations were recorded, however, meant that some strikes took place in multiple locations, while some administrative divisions were recorded under differing romanizations. Hadhramaut Governorate in Yemen, for example, was romanized as Hadhramout and Hadramout.
+
+We also noticed a considerable amount of missing data, especially in variables such as strike type, area, and province. However, this is mainly because the three datasets were originally collected separately and do not all contain the same fields. For example, the area variable is only available for Pakistan, while the province is used for Yemen. Interestingly, the casualty-related variables have no missing values in the combined dataset. Overall, these differences are important to consider when comparing the three countries, since not all variables are recorded in the same way.
+
+## Methods
+
+1.  Which strike types result in the highest number of civilian casualties?
+
+    To answer this question, we plan to examine whether the number of reported civilian casualties differs across different strike types. Since the datasets record attack types differently, we will first examine which categories can be reliably compared. In particular, the Pakistan dataset does not provide a separate strike-type variable, while the Somalia and Yemen datasets include several overlapping or uncertain attack classifications. We will need to consider these differences before determining which observations can be included in our statistical analysis.
+
+    To determine whether certain strike types are associated with higher civilian casualties, we plan to conduct a one-way Analysis of Variance (ANOVA). We will use the strike type as the independent variable and the minimum reported number of civilian casualties per event as the dependent variable. Then we will be able to compare the average number of civilian casualties across different strike types and test whether the differences between these groups are statistically significant.
+
+    Before conducting the ANOVA, we will examine the distribution of civilian casualties within each strike type, including possible outliers and differences in variability. This will help us evaluate whether the assumptions of ANOVA are reasonably met. If the assumptions are not met, we will consider alternative statistical methods. If the results show a statistically significant difference, we can conduct further comparisons to identify which strike types differ from one another.
+
+    Through this analysis, we hope to better understand which strike types are associated with higher numbers of civilian casualties and whether the differences we observe are statistically significant rather than simply differences in the reported averages.
+
+2.  Which areas in each given country were more likely to see higher numbers of civilian casualties?
+
+    Answering this question requires examining how the casualties are distributed by area and province for each country, building on the approach of Johnston & Sarbahi (2016). Some initial data processing is needed first, however. For instance, some locations have inconsistent spellings, such as *Hadhramout* and *Hadramout* in Yemen. We must standardize such location spellings.
+
+    To determine which areas in each country experienced high civilian casualties, we will conduct three separate country-level spatial autocorrelation analyses for Pakistan, Somalia, and Yemen. We analyze each country separately because they are not geographically contiguous and the datasets record subnational geographies differently. We plan to use province for Pakistan and Yemen, and administrative regions for Somalia by mapping its town-level "location" entries to their parent regions.
+
+    For each country, we construct a spatial correlation function by comparing a region's own civilian casualty count, which is the response variable, with the weighted average of civilian casualties in its immediate neighboring regions, which is the spatially lagged explanatory term. Neighbors can be defined using a row-standardized, first-order Queen contiguity matrix, which assigns equal weights to all bordering regions within the same country. With this spatial structure, we can calculate Global Moran's I to evaluate the correlation behind clusters, revealing whether similar casualty levels cluster near each other. For instance, we can see whether high casualties lie near high casualties in neighboring regions, and vice versa for low casualties. Local Indicators of Spatial Association (Local Moran's I) can then be used to pinpoint specific high-casualty hotspot regions that are surrounded by similar high-casualty neighbors.
+
+    In addition to the spatial autocorrelation analysis, we plan to create heatmaps to better visualize how civilian casualties are distributed across different regions. Using the cleaned location data, we will calculate the total number of civilian casualties in each region based on the minimum reported estimates. The heatmaps will use different color intensities to represent the number of civilian casualties, with darker colors indicating higher casualty counts. We plan to create separate heatmaps for Pakistan, Somalia, and Yemen to better understand the geographic patterns within each country.
+
+    By comparing the heatmaps with the spatial autocorrelation results, we hope to see whether the areas with higher reported civilian casualties also show statistically significant geographic clustering. This will help us better understand not only which areas experienced more civilian casualties, but also whether there are noticeable patterns in how these casualties are distributed geographically.
+
+## Potential Impacts
+
+Our findings can be used to support U.S. military planners, policymakers, and oversight bodies in minimizing civilian harm during future counterterrorism operations.
+
+Identifying which strike types result in the highest civilian casualties allows commanders to favor lower-impact options when possible, minimizing collateral damage. For military policymakers, showing a statistically significant casualty gap among strike methods provides clear evidence supporting the instigation of stricter oversight and authorization sign-offs before implementing higher-risk strike types.
+
+Identifying geographic casualty hotspots can help planners to better tailor civilian-protection protocols in those areas rather than applying blanket rules across the entire region of interest. These results can also help aid organizations and NGOs prioritize medical infrastructure and aid supplies in heavily affected regions.
+
+## Team Members and Responsibilities
+
+-   **Kevin Baer:** Data cleaning, EDA, data visualization, report, presentation
+-   **Mikey Chen:** Poster construction, ANOVA, report, presentation
+-   **Connor Davidson:** Data wrangling, spatial correlation, report, presentation
+-   **Molly Kim:** Heat map, poster construction, report, presentation
+-   **Angie Sun:** Exploratory data analysis, spatial correlation, report, presentation
+
+## Team Photo
+
+![](images/group_photo.png){fig-align="center" width="100%"}
+
+## Works Cited (APA)
+
+```{=latex}
+% Hanging indent for the reference list (PDF only)
+\stgroup
+\makeatletter\global\@nobreakfalse\makeatother
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
+\everypar{\hangindent=0.5in}
+```
+
+Avram, M. (2013). Civilian Deaths and the Iraq War: Who is Responsible? *Journal of Purdue Undergraduate Research*, *3*(1). <https://doi.org/10.5703/jpur.03.1.01>
+
+Crawford, N. (2020). *Afghanistan's Rising Civilian Death Toll Due to Airstrikes, 2017-2020*. Watson Institute for International and Public Affairs. <https://costsofwar.watson.brown.edu/sites/default/files/papers/Crawford-Civilian-Death-Toll-in-Afghanistan.pdf>.
+
+Johnston, P. B., & Sarbahi, A. K. (2016). The Impact of US Drone Strikes on Terrorism in Pakistan. *International Studies Quarterly*, *60*(2), 203--219. <http://www.jstor.org/stable/43869067>
+
+Mwatana for Human Rights (2026). Deaths and Human Costs of U.S. Airstrikes on Civilian Populations in Yemen (December 2023 - May 2025). Watson Institute for International and Public Affairs. <https://cdn.prod.website-files.com/680e3db2ba5a3deea9f1f0a6/6aa28fe03696e0bf7337fdc4_Deaths%20and%20Human%20Costs%20of%20U.S.%20Airstrikes_compressed.pdf>.
+
+```{=latex}
+\fingroup
+```

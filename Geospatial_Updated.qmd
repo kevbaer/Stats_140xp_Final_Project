@@ -1,5 +1,5 @@
 ---
-title: "Exploratory Data Analysis - Drone Strike Data"
+title: "Drone Strike Data Analysis"
 author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
 format: pdf
 ---
@@ -79,26 +79,26 @@ somalia_geojson <- st_read("raw_data/somalia_admin2.geojson")
 ### Yemen Data
 
 ```{r}
-yemen_governorates <- matrix(c(rep("Abyan", 5), "Yemen", "Across central Yemen", "Across Yemen", "Multiple provinces",
+yemen_governorates <- matrix(c(rep("Abyan", 9),
                             rep("Ad Dali'", 9), 
                             rep("Aden", 9),
-                            rep("Al Bayda", 4), "Badya", "Bayda", "Yemen", "Across central Yemen", "Multiple provinces",
+                            rep("Al Bayda", 4), "Badya", "Bayda", rep("Al Bayda", 3),
                             rep("Al Hodeidah", 9),
                             rep("Al Jawf", 8), "Jawf",
                             rep("Al Maharah", 9),
                             rep("Al Mahwit", 9),
                             rep("Amran", 9),
                             rep("Dhamar", 8), "Damar", 
-                            rep("Hadramawt", 5), "Hadramout", "Hadaramout", "Hadhramout", "Across Yemen",
+                            rep("Hadramawt", 5), "Hadramout", "Hadaramout", "Hadhramout", "Hadramawt",
                             rep("Hajjah", 9),
                             rep("Ibb", 9),
                             rep("Lahj", 8), "Lahij",
-                            rep("Ma'rib", 6), "Marib", "Mareb", "Across Yemen",
+                            rep("Ma'rib", 6), "Marib", "Mareb", "Ma'rib",
                             rep("Raymah", 9),
                             rep("Sa'dah", 8), "Saada",
                             rep("Sana'a", 8), "Sanaa", 
                             rep("Sana'a City", 9),
-                            rep("Shabwah", 2), "Shabwa", "Southern Yemen", "Yemen", "Across central Yemen", "Central Yemen", "Across Yemen", "Multiple provinces",
+                            rep("Shabwah", 2), "Shabwa", rep("Shabwah", 6),
                             rep("Socotra", 9),
                             rep("Ta'iz", 8), "^-"),
                           ncol = 9,
@@ -140,8 +140,8 @@ yemen_total <- yemen |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
 
@@ -157,8 +157,8 @@ yemen_bush <- yemen |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
           
@@ -174,8 +174,8 @@ yemen_obama <- yemen |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
 
@@ -191,12 +191,12 @@ yemen_trump <- yemen |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
 
-yemen_total_map <- full_join(yemen_geojson,
+yemen_total_map <- left_join(yemen_geojson,
   yemen_total,
   by = c("adm1_name" = "Governorate")) |>
           mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
@@ -214,9 +214,25 @@ p <- ggplot(data = yemen_total_map) +
   theme_minimal()
 
 p
+
+# Map of Civilian Casualty Concentrations in Yemen
+p_yemen_civ <- ggplot(data = yemen_total_map) +
+  geom_sf(aes(fill = `Maximum Civilians Killed`)) +
+  scale_fill_gradient(
+    low = "#fff7bc",
+    high = "#d95f0e",
+    trans = "pseudo_log",
+    guide = "colourbar",
+    name = "Civilians Killed\n(Max Reported)"
+  ) +
+  labs(title = "Civilian Casualties from U.S. Strikes in Yemen by Governorate") +
+  theme_minimal()
+
+p_yemen_civ
 ```
 
 ```{r}
+# Global Moran testing whether number of drone strikes clustered geographically
 neighbors <- poly2nb(yemen_geojson, queen = TRUE)
 
 weights <- nb2listw(neighbors, style = "W", zero.policy = TRUE)
@@ -228,6 +244,52 @@ moran_mc <- moran.mc(yemen_total_map$`Drone Strikes`, weights, nsim = 999, zero.
 print(moran_mc)
 ```
 
+Global Moran's expectation of -0.05 means that under complete spatial randomness, the expected Moran's I is -0.05. Our test statistic was 0.4093, substantially higher, so this indicates strong positive spatial clustering of drone strikes. 
+
+Null: Drone strike number are distributed randomly across Yemen with no geographic clustering, so a particular governate's strike count has no relationship with the strike counts of its bordering neighbors. Alternative: Positive spatial clustering - Governorates with high strike amounts are geographically clustered next to other governorates with high numbers, and low strike governorates similarly lie near other low strike governorates, more than would happen by random chance. 
+
+p-value 0.0004357 is highly significant, so reject the null, conclude there is statistically significant positive spatial clustering.
+
+Alternate method with Monte Carlo simulation agrees since p-value is 0.004. Run this alternate test to check for robustness (if we get the same results). 
+
+```{r}
+# Global + Local Moran on Civilian Casualties (Yemen)
+moran_civ_yemen <- moran.mc(yemen_total_map$`Maximum Civilians Killed`, weights, nsim = 999, zero.policy = TRUE)
+print(moran_civ_yemen)
+
+local_yemen <- localmoran(yemen_total_map$`Maximum Civilians Killed`, weights, zero.policy = TRUE)
+yemen_total_map$local_I <- local_yemen[, "Ii"]
+yemen_total_map$local_p <- local_yemen[, "Pr(z != E(Ii))"]
+
+yemen_total_map |>
+  st_drop_geometry() |>
+  filter(local_p <= 0.05) |>
+  select(adm1_name, `Drone Strikes`, `Minimum Civilians Killed`, `Maximum Civilians Killed`, local_I, local_p)
+
+mean(yemen_total_map$`Maximum Civilians Killed`)
+```
+
+Now looking at the spatial correlation between civilian casualties. p-value 0.048 is statistically significant (at the 5% level). 
+
+Null: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Yemen's governorates, so a governorate's civilian casualties has no positive correlation with that of neighboring areas. Alt: Governorates with high civilian casualties cluster geographically next to other governorates with high civilian casualties (same for low casualty areas) more strongly than would occur under random chance. 
+
+p-value 0.048 so reject null, conclude statistically significant positive civilian casualty clustering. 
+
+Now looking at Local Moran.
+
+Shows where exactly spatial clustering is actually happening (global moran established that spatial clustering exists, now we want to know where). Examine both local I and local P. 
+
+Abyan - local p < 0.05, local I > 0, so High-High hotspot, High casualties itself and borders high casualty neighbors. Max civilians killed is highest at 146 - center of Yemen's civilian casualty cluster.
+
+Shabwah - local p < 0.05, local I > 0, High - High, max civilians killed 31, so it is a secondary hotspot (high casualties itself borders high casualty neighbors - Abyan). 
+
+Aden - local p < 0.05, local I < 0, 0 max civilians killed, so Low High. It had low casualties itself but borders a high casualty neighbor (Abyan).
+
+Lahj - local p < 0.05, local I < 0, max civilians killed 0, so also Low High. Low casualties itself, but borders a high casualty neighbor (Abyan). 
+
+(First check if p < 0.05 - significant, so proceed. Then local I if > 0 then the region and its neighbors have matching levels - high/high or low/low. If local I < 0, then its high/low or low/high. If local I > 0 and the region's casualties > national mean = 14.68, then high/high. Otherwise, Low-Low. If local I < 0, if region casualties > mean, high-low. Otherwise Low-High.)
+
+
 ### Pakistan Data
 
 Note: All operations conducted in Pakistan were done via drone strike, utilizing either the MQ-1 "Predator" or MQ-9 "Reaper."
@@ -237,11 +299,11 @@ pakistan_districts <- matrix(c(rep("South Waziristan", 3),
                               rep("North Waziristan", 3), 
                               rep("Bajaur", 2), "Bajaur Agency",
                               rep("Bannu", 2), "Bannu Frontier Agency",
-                              "Kurram", "Kurram Agency", "Unclear",
+                              "Kurram", "Kurram Agency", "Kurram",
                               rep("Orakzai", 2), "Orakzai Agency",
                               rep("Khyber", 2), "Khyber Agency",
                               "Hangu", "Khyber Pakhtunkhwa province", "Hangu district",
-                              "Lower Dir", "North/South Waziristan", "ShawalPalgai area, Thesil Makin",
+                              "Lower Dir", "Lower Dir", "ShawalPalgai area, Thesil Makin",
                               rep("Nushki", 2), "Balochistan"),
                              ncol = 3,
                              byrow = TRUE)
@@ -263,8 +325,8 @@ pakistan_total <- pakistan |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
 
@@ -276,8 +338,8 @@ pakistan_bush <- pakistan |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
           
@@ -289,8 +351,8 @@ pakistan_obama <- pakistan |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
 
@@ -302,12 +364,14 @@ pakistan_trump <- pakistan |>
                     `Maximum People Killed` = sum(maximum_people_killed),
                     `Minimum Civilians Killed` = sum(minimum_civilians_killed),
                     `Maximum Civilians Killed` = sum(maximum_civilians_killed),
-                    `Minimum Children Killed` = sum(minimum_civilians_killed),
-                    `Maximum Children Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
                     `Minimum People Injured` = sum(minimum_people_injured),
                     `Maximum People Injured` = sum(maximum_people_injured))
 
-pakistan_total_map <- full_join(pakistan_geojson,
+print(anti_join(pakistan_total, pakistan_geojson, by = c("District" = "shapeName")))
+
+pakistan_total_map <- left_join(pakistan_geojson,
   pakistan_total,
   by = c("shapeName" = "District")) |>
           mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
@@ -325,7 +389,24 @@ p <- ggplot(data = pakistan_total_map) +
   theme_minimal()
 
 p
+
+# Map of Civilian Casualties, Pakistan
+p_pak_civ <- ggplot(data = pakistan_total_map) +
+  geom_sf(aes(fill = `Maximum Civilians Killed`)) +
+  scale_fill_gradient(
+    low = "#fff7bc",
+    high = "#d95f0e",
+    trans = "pseudo_log",
+    guide = "colourbar",
+    name = "Civilians Killed\n(Max Reported)"
+  ) +
+  labs(title = "Civilian Casualties from U.S. Strikes in Pakistan by District") +
+  theme_minimal()
+
+p_pak_civ
 ```
+
+# Global Moran on Drone Strikes in Pakistan
 
 ```{r}
 neighbors <- poly2nb(pakistan_geojson, queen = TRUE)
@@ -338,6 +419,73 @@ print(moran_global)
 moran_mc <- moran.mc(pakistan_total_map$`Drone Strikes`, weights, nsim = 999, zero.policy = TRUE)
 print(moran_mc)
 ```
+
+Global Moran's expectation of -0.0008 means that under complete spatial randomness, the expected Moran's I is -0.0008. Our test statistic was  0.09886, higher, so this indicates positive spatial clustering of drone strikes. 
+
+Null: Drone strike number are distributed randomly across Pakistan with no geographic clustering, so a particular governate's strike count has no relationship with the strike counts of its bordering neighbors. Alternative: Positive spatial clustering - Governorates with high strike amounts are geographically clustered next to other governorates with high numbers, and low strike governorates similarly lie near other low strike governorates, more than would happen by random chance. 
+
+p-value 2.63e-06 is highly significant, so reject the null, conclude there is statistically significant positive spatial clustering in Pakistan drone strikes.
+
+Alternate method with Monte Carlo simulation agrees since p-value is 0.025. Run this alternate test to check for robustness (if we get the same results). 
+
+```{r}
+moran_civ_pak <- moran.mc(pakistan_total_map$`Maximum Civilians Killed`, weights, nsim = 999, zero.policy = TRUE)
+print(moran_civ_pak)
+
+
+local_pak <- localmoran(pakistan_total_map$`Maximum Civilians Killed`, weights, zero.policy = TRUE)
+pakistan_total_map <- pakistan_total_map |>
+  mutate(
+    local_I = local_pak[, "Ii"],
+    local_p = local_pak[, "Pr(z != E(Ii))"],
+    lag_civ = lag.listw(weights, `Maximum Civilians Killed`, zero.policy = TRUE),
+    cluster = case_when(
+      local_p > 0.05 ~ "Not Significant",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ > mean(lag_civ) ~ "High-High (Hotspot)",
+      `Maximum Civilians Killed` < mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "Low-Low (Coldspot)",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "High-Low (Outlier)",
+      TRUE ~ "Low-High (Outlier)"
+    )
+  )
+
+pakistan_total_map |>
+  st_drop_geometry() |>
+  filter(local_p <= 0.05) |>
+  select(shapeName, `Drone Strikes`, `Minimum Civilians Killed`, `Maximum Civilians Killed`, local_I, local_p, cluster) |>
+  arrange(desc(`Maximum Civilians Killed`))
+```
+
+
+Now looking at the spatial correlation between civilian casualties in Pakistan. p-value 0.025 is statistically significant (at the 5% level).   
+
+
+Null: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Pakistan's districts, so a district's civilian casualties has no positive correlation with that of neighboring areas. Alt: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties (same for low casualty areas) more strongly than would occur under random chance.
+
+p-value 0.025 so reject null, conclude statistically significant positive civilian casualty clustering.   
+
+Now looking at Local Moran.
+
+Shows where exactly spatial clustering is actually happening (global moran established that spatial clustering exists, now we want to know where). Examine both local I and local P.
+
+North Waziristan - local p < 0.05 (5.83e-06), local I > 0 (6.30), so High-High hotspot, High casualties itself and borders high casualty neighbors. Max civilians killed is highest at 634 - center of Pakistan's civilian casualty cluster.   
+
+South Waziristan - local p < 0.05 (1.82e-04), local I > 0 (3.98), High - High, max civilians killed 204, so it is a major secondary hotspot (high casualties itself, borders high casualty neighbors - North Waziristan).   
+
+
+Kurram - local p < 0.05 (2.03e-07), local I > 0 (0.10), High - High, max civilians killed 10 (above the national district mean of roughly 6), so also part of the High-High cluster (borders North Waziristan).   
+
+
+Bannu - local p < 0.05 (8.64e-12), local I < 0 (-0.27), 3 max civilians killed, so Low High. It had low casualties itself (below national mean) but borders a high casualty neighbor (North Waziristan).   
+
+
+Hangu - local p < 0.05 (3.29e-06), local I < 0 (-0.27), max civilians killed 0, so also Low High. Low casualties itself, but borders high casualty neighbors (North Waziristan / Kurram).   
+
+
+Karak - local p < 0.05 (3.91e-05), local I < 0 (-0.21), max civilians killed 0, so also Low High. Low casualties itself, but borders a high casualty neighbor (North Waziristan).   
+
+
+(First check if p < 0.05 - significant, so proceed. Then local I if > 0 then the region and its neighbors have matching levels - high/high or low/low. If local I < 0, then its high/low or low/high. If local I > 0 and the region's casualties > national mean (~6.1), then high/high. Otherwise, Low-Low. If local I < 0, if region casualties > mean, high-low. Otherwise Low-High.)
+
 
 ### Somalia Data
 

@@ -571,17 +571,23 @@ create_labeled_heatmap <- function(data, country, geographic_unit, region_col) {
       color = "white",
       linewidth = 0.15
     ) +
-    geom_text_repel(
-      data = label_coords,
-      aes(x = lon, y = lat, label = label),
-      size = 3.5,
-      fontface = "bold",
-      box.padding = 0.5,
-      point.padding = 0.3,
-      max.overlaps = Inf,
-      min.segment.length = 0,
-      segment.color = "grey40"
-    ) +
+    ggrepel::geom_text_repel(
+  data = label_coords,
+  aes(x = lon, y = lat, label = label),
+  color = "black",
+  size = 3.5,
+  fontface = "bold",
+  box.padding = 0.6,
+  point.padding = 0.3,
+  force = 3,
+  max.overlaps = Inf,
+  min.segment.length = 0,
+  segment.color = "grey10",
+  segment.size = 0.45,
+  segment.alpha = 1,
+  bg.color = "white",
+  bg.r = 0.18
+) +
     scale_fill_gradient(
       low = "#fff5eb",
       high = "#a50f15",
@@ -630,3 +636,5 @@ yemen_heatmap <- create_labeled_heatmap(
 )
 print(yemen_heatmap)
 ```
+
+

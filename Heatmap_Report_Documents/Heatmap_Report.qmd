@@ -22,7 +22,7 @@ execute:
 
 To examine the geographic distribution of civilian fatalities, we created separate heatmaps for Pakistan, Somalia, and Yemen. We grouped the strike records by district for Pakistan and Somalia and by governorate for Yemen. Before mapping the data, we standardized location names and matched them to the geographic boundary data where possible. For each region, we calculated the total number of civilian fatalities by summing the maximum reported estimates across individual strikes.
 
-We then used a color gradient to visualize these totals, with darker red indicating higher reported fatalities. We also applied a square-root color scale to make differences between regions easier to see, while areas without matched strike records were shown in gray. Since each country uses a different color scale, we focus on comparing the distribution of reported civilian fatalities within each country rather than comparing color intensities across countries.
+We then used a color gradient to visualize these totals, with darker red indicating higher reported fatalities. We also applied a square-root color scale to make differences between regions easier to see, while areas with no strike records matched to their geographic boundaries were shown in gray. Since each country uses a different color scale, we focus on comparing the distribution of reported civilian fatalities within each country rather than comparing color intensities across countries.
 
 ### Results
 

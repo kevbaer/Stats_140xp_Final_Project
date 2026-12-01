@@ -1,9 +1,20 @@
 ---
-title: "Drone Strike Data Analysis"
-author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
+title: "Global and Local Moran Analysis"
+author: "Connor Davidson, Angie Sun"
 format: pdf
 ---
-```{r, echo = FALSE, message = FALSE, warning = FALSE}
+
+## Research Question 2
+
+Which areas in each given country are more likely to see higher amounts of civilian casualties?
+
+## Method
+
+To determine which areas in each country experienced high civilian casualties, we will conduct three separate country-level spatial autocorrelation analyses for Pakistan, Somalia, and Yemen. We analyze each country separately because they are not geographically contiguous and the datasets record subnational geographies differently.
+
+For each country, we construct a spatial correlation framework by comparing a region’s own outcome (first drone strike counts, and subsequently civilian casualty counts) as the response variable against the weighted average of those same outcomes in its immediate neighboring regions, which serves as the spatially lagged explanatory term. Neighbors are defined using a row-standardized, first-order Queen contiguity matrix, which assigns equal weights to all bordering regions within the same country. This spatial structure is encompassed by the following steps. We first apply Global Moran’s I to test whether drone strikes exhibit spatial autocorrelation across neighboring regions, and then apply Global Moran’s I to civilian casualties to evaluate whether similar casualty levels cluster geographically, such as whether high casualties lie near high casualties in neighboring regions, and vice versa for low casualties. Finally, we use Local Indicators of Spatial Association (Local Moran’s I) on civilian casualties to pinpoint specific high-casualty hotspot regions surrounded by similar high-casualty neighbors.
+
+```{r, echo = FALSE, message = FALSE, warning = FALSE, results = 'hide'}
 # Data Read
 
 library(tidyverse)
@@ -67,18 +78,18 @@ all_strikes <- bind_rows(somalia, pakistan, yemen)
 
 ```
 
-# Geospatial Analysis
+## Geospatial Analysis
 
-```{r}
+```{r, echo = FALSE, warning = FALSE, message = FALSE, results = 'hide'}
 yemen_geojson <- st_read("raw_data/yemen_admin1.geojson")
 pakistan_geojson <- st_read("raw_data/pakistan_admin2.geojson")
 somalia_geojson <- st_read("raw_data/somalia_admin2.geojson")
 ```
 
 
-### Yemen Data
+### Yemen
 
-```{r}
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 yemen_governorates <- matrix(c(rep("Abyan", 9),
                             rep("Ad Dali'", 9), 
                             rep("Aden", 9),
@@ -128,7 +139,7 @@ yemen <- yemen |> rename(Governorate = province)
 yemen[yemen$date %in% unknown_dates & yemen$Governorate == "Unknown","Governorate"] <- c("Abyan", "Hadramawt", "Ma'rib", "Al Bayda", "Al Bayda", "Al Bayda", "Hadramawt", "Al Bayda", "Shabwah", "Shabwah")
 ```
 
-```{r}
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 yemen_total <- yemen |>
           group_by(Governorate) |>
           summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
@@ -231,7 +242,9 @@ p_yemen_civ <- ggplot(data = yemen_total_map) +
 p_yemen_civ
 ```
 
-```{r}
+#### Testing Drone Strike Clustering
+
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 # Global Moran testing whether number of drone strikes clustered geographically
 neighbors <- poly2nb(yemen_geojson, queen = TRUE)
 
@@ -244,15 +257,20 @@ moran_mc <- moran.mc(yemen_total_map$`Drone Strikes`, weights, nsim = 999, zero.
 print(moran_mc)
 ```
 
-Global Moran's expectation of -0.05 means that under complete spatial randomness, the expected Moran's I is -0.05. Our test statistic was 0.4093, substantially higher, so this indicates strong positive spatial clustering of drone strikes. 
+Under complete spatial randomness, the expected Global Moran's I is -0.05. Our observed test statistic of 0.4093 is substantially higher than this baseline, indicating strong positive spatial clustering of drone strikes.
 
-Null: Drone strike number are distributed randomly across Yemen with no geographic clustering, so a particular governate's strike count has no relationship with the strike counts of its bordering neighbors. Alternative: Positive spatial clustering - Governorates with high strike amounts are geographically clustered next to other governorates with high numbers, and low strike governorates similarly lie near other low strike governorates, more than would happen by random chance. 
+- Null Hypothesis: Drone strike counts are distributed randomly across Yemen with no geographic clustering, meaning a particular governorate's strike count has no relationship with the strike counts of its bordering neighbors.
 
-p-value 0.0004357 is highly significant, so reject the null, conclude there is statistically significant positive spatial clustering.
+- Alternative Hypothesis: Positive spatial clustering exists, meaning governorates with high strike counts are geographically clustered next to other governorates with high counts—and low-strike governorates similarly border other low-strike governorates—more frequently than would occur by random chance.
 
-Alternate method with Monte Carlo simulation agrees since p-value is 0.004. Run this alternate test to check for robustness (if we get the same results). 
+The resulting p-value of 0.0004357 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering.
 
-```{r}
+To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.004 and confirming the robustness of our conclusion.
+
+
+#### Testing Civilian Casualty Clustering and Extracting Hotspots
+
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 # Rebuild spatial weights specifically for Yemen
 nb_yemen <- poly2nb(yemen_total_map, queen = TRUE)
 weights_yemen <- nb2listw(nb_yemen, style = "W", zero.policy = TRUE)
@@ -286,32 +304,33 @@ yemen_total_map |>
 mean(yemen_total_map$`Maximum Civilians Killed`)
 ```
 
-Now looking at the spatial correlation between civilian casualties. p-value 0.048 is statistically significant (at the 5% level). 
 
-Null: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Yemen's governorates, so a governorate's civilian casualties has no positive correlation with that of neighboring areas. Alt: Governorates with high civilian casualties cluster geographically next to other governorates with high civilian casualties (same for low casualty areas) more strongly than would occur under random chance. 
+Turning to the spatial correlation of civilian casualties, the Global Moran's test yields a p-value of 0.048, which is statistically significant at the 5% level.
 
-p-value 0.048 so reject null, conclude statistically significant positive civilian casualty clustering. 
+- Null Hypothesis: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Yemen's governorates, meaning a governorate's civilian casualty count has no positive correlation with that of its neighboring areas.
 
-Now looking at Local Moran.
+- Alternative Hypothesis: Governorates with high civilian casualties cluster geographically next to other governorates with high civilian casualties, and low-casualty governorates similarly border other low-casualty areas, more strongly than would occur under random chance.
 
-Shows where exactly spatial clustering is actually happening (global moran established that spatial clustering exists, now we want to know where). Examine both local I and local P. 
+Because the p-value of 0.048 falls below our 0.05 significance threshold, we reject the null hypothesis and conclude that there is statistically significant positive spatial clustering of civilian casualties.
 
-Abyan - local p < 0.05, local I > 0, so High-High hotspot, High casualties itself and borders high casualty neighbors. Max civilians killed is highest at 146 - center of Yemen's civilian casualty cluster.
+While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each governorate, we examine both its local p-value and local I statistic against the national mean of 14.68 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the governorate and its neighbors share similar casualty levels: if the governorate's casualties exceed the national mean of 14.68, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a governorate differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
 
-Shabwah - local p < 0.05, local I > 0, High - High, max civilians killed 31, so it is a secondary hotspot (high casualties itself borders high casualty neighbors - Abyan). 
+- Abyan: With a local p-value below 0.05 and a positive local I, Abyan is classified as a High-High hotspot. It experienced high casualties itself, reaching the national maximum of 146 civilians killed, while also bordering other high-casualty neighbors.
 
-Aden - local p < 0.05, local I < 0, 0 max civilians killed, so Low High. It had low casualties itself but borders a high casualty neighbor (Abyan).
+- Shabwah: With a local p-value below 0.05 and a positive local I, Shabwah is also classified as a High-High cluster. Recording a maximum of 31 civilians killed, it functions as a secondary hotspot with high casualties that borders another high-casualty neighbor in Abyan.
 
-Lahj - local p < 0.05, local I < 0, max civilians killed 0, so also Low High. Low casualties itself, but borders a high casualty neighbor (Abyan). 
+- Aden: With a local p-value below 0.05 and a negative local I, Aden is classified as a Low-High spatial outlier. It recorded 0 maximum civilian casualties itself, yet directly borders a high-casualty neighbor in Abyan.
 
-(First check if p < 0.05 - significant, so proceed. Then local I if > 0 then the region and its neighbors have matching levels - high/high or low/low. If local I < 0, then its high/low or low/high. If local I > 0 and the region's casualties > national mean = 14.68, then high/high. Otherwise, Low-Low. If local I < 0, if region casualties > mean, high-low. Otherwise Low-High.)
+- Lahj: With a local p-value below 0.05 and a negative local I, Lahj is also classified as a Low-High spatial outlier. Like Aden, it recorded 0 maximum civilian casualties while bordering the high-casualty governorate of Abyan.
+
+Taken together, these Local Moran's I results pinpoint southern Yemen as the primary geographic center of civilian casualties from U.S. strikes. Specifically, Abyan serves as the core epicenter of the civilian casualty cluster, flanked by Shabwah as an adjacent secondary hotspot, while neighboring Aden and Lahj remain isolated low-casualty pockets on the periphery of Abyan's high-casualty zone.
 
 
-### Pakistan Data
+### Pakistan
 
 Note: All operations conducted in Pakistan were done via drone strike, utilizing either the MQ-1 "Predator" or MQ-9 "Reaper."
 
-```{r}
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 pakistan_districts <- matrix(c(rep("South Waziristan", 3),
                               rep("North Waziristan", 3), 
                               rep("Bajaur", 2), "Bajaur Agency",
@@ -423,9 +442,9 @@ p_pak_civ <- ggplot(data = pakistan_total_map) +
 p_pak_civ
 ```
 
-# Global Moran on Drone Strikes in Pakistan
+#### Testing Drone Strike Clustering
 
-```{r}
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 neighbors <- poly2nb(pakistan_geojson, queen = TRUE)
 
 weights <- nb2listw(neighbors, style = "W", zero.policy = TRUE)
@@ -437,15 +456,19 @@ moran_mc <- moran.mc(pakistan_total_map$`Drone Strikes`, weights, nsim = 999, ze
 print(moran_mc)
 ```
 
-Global Moran's expectation of -0.0008 means that under complete spatial randomness, the expected Moran's I is -0.0008. Our test statistic was 0.09886, higher, so this indicates positive spatial clustering of drone strikes. 
+Under complete spatial randomness, the expected Global Moran's I is -0.0008. Our observed test statistic of 0.09886 is higher than this baseline, indicating positive spatial clustering of drone strikes in Pakistan.
 
-Null: Drone strike number are distributed randomly across Pakistan with no geographic clustering, so a particular governate's strike count has no relationship with the strike counts of its bordering neighbors. Alternative: Positive spatial clustering - Governorates with high strike amounts are geographically clustered next to other governorates with high numbers, and low strike governorates similarly lie near other low strike governorates, more than would happen by random chance. 
+- Null Hypothesis: Drone strike counts are distributed randomly across Pakistan with no geographic clustering, meaning a particular region's strike count has no relationship with the strike counts of its bordering neighbors.
 
-p-value 2.63e-06 is highly significant, so reject the null, conclude there is statistically significant positive spatial clustering in Pakistan drone strikes.
+- Alternative Hypothesis: Positive spatial clustering exists, meaning regions with high strike counts are geographically clustered next to other regions with high counts, and low-strike regions similarly border other low-strike regions, more frequently than would occur by random chance.
 
-Alternate method with Monte Carlo simulation agrees since p-value is 0.025. We run this alternate test to check for robustness (if we get the same results), which we do. 
+The resulting p-value of 2.63e-06 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering in Pakistan drone strikes.
 
-```{r}
+To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.025 and confirming the robustness of our conclusion.
+
+#### Testing Civilian Casualty Clustering and Extracting Hotspots
+
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 moran_civ_pak <- moran.mc(pakistan_total_map$`Maximum Civilians Killed`, weights, nsim = 999, zero.policy = TRUE)
 print(moran_civ_pak)
 
@@ -475,39 +498,34 @@ mean(pakistan_total_map$`Maximum Civilians Killed`, na.rm = TRUE)
 ```
 
 
-Now looking at the spatial correlation between civilian casualties in Pakistan. p-value 0.025 is statistically significant (at the 5% level).   
+Turning to the spatial correlation of civilian casualties in Pakistan, the Global Moran's test yields a p-value of 0.025, which is statistically significant at the 5% level.
+
+- Null Hypothesis: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Pakistan's districts, meaning a district's civilian casualty count has no positive correlation with that of its neighboring areas.
+
+- Alternative Hypothesis: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties, and low-casualty districts similarly border other low-casualty areas, more strongly than would occur under random chance.
+
+Because the p-value of 0.025 falls below our 0.05 significance threshold, we reject the null hypothesis and conclude that there is statistically significant positive spatial clustering of civilian casualties.
+
+While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each district, we examine both its local p-value and local I statistic against the national district mean of roughly 6.1 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of roughly 6.1, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+- North Waziristan: With a local p-value well below 0.05 (5.83e-06) and a strongly positive local I (6.30), North Waziristan is classified as a High-High hotspot. It experienced high casualties itself, reaching the national maximum of 634 civilians killed, while also bordering other high-casualty neighbors.
+
+- South Waziristan: With a local p-value below 0.05 (1.82e-04) and a positive local I (3.98), South Waziristan is also classified as a High-High cluster. Recording a maximum of 204 civilians killed, it functions as a major secondary hotspot with high casualties that borders another high-casualty neighbor in North Waziristan.
+
+- Kurram: With a local p-value below 0.05 (2.03e-07) and a positive local I (0.10), Kurram is likewise part of the High-High cluster. Recording a maximum of 10 civilians killed, which sits above the national district mean, it combines elevated local casualties with proximity to its high-casualty neighbor in North Waziristan.
+
+- Bannu: With a local p-value below 0.05 (8.64e-12) and a negative local I (-0.27), Bannu is classified as a Low-High spatial outlier. It recorded only 3 maximum civilian casualties, falling below the national mean, yet directly borders a high-casualty neighbor in North Waziristan.
+
+- Hangu: With a local p-value below 0.05 (3.29e-06) and a negative local I (-0.27), Hangu is also classified as a Low-High spatial outlier. It recorded 0 maximum civilian casualties itself while bordering the high-casualty neighbors of North Waziristan and Kurram.
+
+- Karak: With a local p-value below 0.05 (3.91e-05) and a negative local I (-0.21), Karak is similarly classified as a Low-High spatial outlier. Like Hangu, it recorded 0 maximum civilian casualties while bordering the high-casualty district of North Waziristan.
+
+Taken together, these Local Moran's I results pinpoint the former Federally Administered Tribal Areas along Pakistan's northwestern border as the primary geographic center of civilian casualties from U.S. strikes. Specifically, North Waziristan serves as the core epicenter of the civilian casualty cluster, flanked by South Waziristan as a major secondary hotspot and Kurram as an adjacent northern extension. The neighboring Bannu, Hangu, and Karak regions remain low-casualty buffer zones along the eastern edge of this high-casualty region.
 
 
-Null: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Pakistan's districts, so a district's civilian casualties has no positive correlation with that of neighboring areas. Alt: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties (same for low casualty areas) more strongly than would occur under random chance.
+### Somalia 
 
-p-value 0.025 so reject null, conclude statistically significant positive civilian casualty clustering.   
-
-Now looking at Local Moran.
-
-Shows where exactly spatial clustering is actually happening (global moran established that spatial clustering exists, now we want to know where). Examine both local I and local P.
-
-North Waziristan - local p < 0.05 (5.83e-06), local I > 0 (6.30), so High-High hotspot, High casualties itself and borders high casualty neighbors. Max civilians killed is highest at 634 - center of Pakistan's civilian casualty cluster.   
-
-South Waziristan - local p < 0.05 (1.82e-04), local I > 0 (3.98), High - High, max civilians killed 204, so it is a major secondary hotspot (high casualties itself, borders high casualty neighbors - North Waziristan).   
-
-
-Kurram - local p < 0.05 (2.03e-07), local I > 0 (0.10), High - High, max civilians killed 10 (above the national district mean of roughly 7), so also part of the High-High cluster (borders North Waziristan).   
-
-Bannu - local p < 0.05 (8.64e-12), local I < 0 (-0.27), 3 max civilians killed, so Low High. It had low casualties itself (below national mean) but borders a high casualty neighbor (North Waziristan).   
-
-
-Hangu - local p < 0.05 (3.29e-06), local I < 0 (-0.27), max civilians killed 0, so also Low High. Low casualties itself, but borders high casualty neighbors (North Waziristan / Kurram).   
-
-
-Karak - local p < 0.05 (3.91e-05), local I < 0 (-0.21), max civilians killed 0, so also Low High. Low casualties itself, but borders a high casualty neighbor (North Waziristan).   
-
-
-(First check if p < 0.05 - significant, so proceed. Then local I if > 0 then the region and its neighbors have matching levels - high/high or low/low. If local I < 0, then it is high/low or low/high. If local I > 0 and the region's casualties > national mean (~6.1), then high/high. Otherwise, Low-Low. If local I < 0, if region casualties > mean, high-low. Otherwise Low-High.)
-
-
-### Somalia Data
-
-```{r}
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 somalia_geojson <- somalia_geojson[-c(1, 15),]
 
 somali_districts <- list(c("Adan Yabaal"),
@@ -702,7 +720,9 @@ p_somalia_civ <- ggplot(data = somalia_total_map) +
 p_somalia_civ
 ```
 
-```{r}
+#### Testing Drone Strike Clustering
+
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 # Global Moran for Drone Strikes in Somalia
 neighbors <- poly2nb(somalia_geojson, queen = TRUE)
 
@@ -717,15 +737,20 @@ print(moran_mc)
 length(somalia_total_map$Strikes)
 ```
 
-Global Moran's expectation of -0.0141 means that under complete spatial randomness, the expected Moran's I is -0.0141. Our test statistic was  0.3678, higher, so this indicates positive spatial clustering of drone strikes. 
 
-Null: Drone strike number are distributed randomly across Somalia with no geographic clustering, so a particular governate's strike count has no relationship with the strike counts of its bordering neighbors. Alternative: Positive spatial clustering - Governorates with high strike amounts are geographically clustered next to other governorates with high numbers, and low strike governorates similarly lie near other low strike governorates, more than would happen by random chance. 
+Under complete spatial randomness, the expected Global Moran's I is -0.0141. Our observed test statistic of 0.3678 is substantially higher than this baseline, indicating strong positive spatial clustering of drone strikes across Somalia.
 
-p-value 4.493e-08 is highly significant, so reject the null, conclude there is statistically significant positive spatial clustering in Somalia drone strikes.
+- Null Hypothesis: Drone strike counts are distributed randomly across Somalia with no geographic clustering, meaning a particular region's strike count has no relationship with the strike counts of its bordering neighbors.
 
-Alternate method with Monte Carlo simulation agrees since p-value is 0.002. We run this alternate test to check for robustness (if we get the same results), which we do. 
+- Alternative Hypothesis: Positive spatial clustering exists, meaning regions with high strike counts are geographically clustered next to other regions with high counts, and low-strike regions similarly lie near other low-strike regions, more frequently than would occur by random chance.
 
-```{r}
+The resulting p-value of 4.493e-08 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering in Somalia drone strikes.
+
+To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.002 and confirming the robustness of our conclusion.
+
+#### Testing Civilian Casualty Clustering and Extracting Hotspots
+
+```{r, echo = FALSE, warning = FALSE, message = FALSE}
 # Global and Local Moran I on Civilian Casualties for Somalia
 moran_civ_somalia <- moran.mc(somalia_total_map$`Maximum Civilians Killed`, weights, nsim = 999, zero.policy = TRUE)
 print(moran_civ_somalia)
@@ -757,31 +782,31 @@ somalia_total_map |>
   arrange(desc(`Maximum Civilians Killed`))
 ```
 
-Now looking at the spatial correlation between civilian casualties in Somalia. p-value 0.074 is statistically significant (at the 5% level).   
+Turning to the spatial correlation of civilian casualties in Somalia, the Monte Carlo simulation of Global Moran's I yields a p-value of 0.058, which is only marginally significant. Because this p-value sits slightly above the standard 5% cutoff (though within a 10% threshold), it suggests weak overall spatial correlation of civilian casualties across the country.
+
+- Null Hypothesis: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Somalia's districts, meaning a district's civilian casualty count has no positive correlation with that of its neighboring areas.
+
+- Alternative Hypothesis: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties, and low-casualty districts similarly border other low-casualty areas, more strongly than would occur under random chance.
+
+Because the p-value of 0.058 fails to meet a strict 5% significance threshold, we cannot reject the null hypothesis at the 5% level, though the result provides marginal evidence at the 10% level of weak positive spatial clustering.
+
+While Global Moran's I evaluates whether broad spatial clustering exists overall, we use Local Moran's I to uncover localized pockets of clustering that may be masked in a national-level test. To classify each district, we examine both its local p-value and local I statistic against the national district mean of 1.78 (1.777778) civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of 1.78, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+- Jamaame (Lower Juba): With a local p-value well below 0.05 (2.28e-05) and a strongly positive local I (3.92), Jamaame is classified as a High-High hotspot. Across 8 strikes, it experienced high casualties itself, reaching the national maximum of 13 civilians killed (well above the national mean of 1.78), while also bordering other high-casualty neighbors.
+
+- Jilib (Middle Juba): With a local p-value below 0.05 (1.85e-04) and a positive local I (0.05), Jilib is classified as a High-High hotspot. Across 12 strikes, it recorded a maximum of 2 civilians killed, which exceeds the national district mean of 1.78, functioning as a secondary hotspot that directly borders its high-casualty neighbor in Jamaame.
+
+- Badhaadhe (Lower Juba): With a local p-value below 0.05 (6.48e-07) and a positive local I (0.12), Badhaadhe is also part of the southern High-High cluster. Across 2 strikes, it recorded a maximum of 2 civilians killed (above the 1.78 national mean), combining elevated local casualties with proximity to its high-casualty neighbor in Jamaame.
+
+- Baardheere (Gedo): With a local p-value below 0.05 (5.82e-03) and a negative local I (-0.29), Baardheere is classified as a Low-High spatial outlier. Despite experiencing 8 strikes, it recorded 0 maximum civilian casualties, falling below the national mean of 1.78, while directly bordering a high-casualty neighbor in Jilib.
+
+- Saakow (Middle Juba): With a local p-value below 0.05 (3.20e-04) and a negative local I (-0.47), Saakow is also classified as a Low-High spatial outlier. Across 3 strikes, it recorded 0 maximum civilian casualties itself while bordering the high-casualty district of Jilib.
+
+- Marka (Lower Shabelle): With a local p-value below 0.05 (2.49e-02) and a negative local I (-0.29), Marka is similarly classified as a Low-High spatial outlier. Across 12 strikes, it recorded 0 maximum civilian casualties while bordering a high-casualty area.
+
+- Bu'aale (Middle Juba): With a local p-value below 0.05 (1.13e-03) and a negative local I (-0.38), Bu'aale is classified as a Low-High spatial outlier. Across 1 strike, it recorded 0 maximum civilian casualties while bordering the high-casualty neighbors of Jilib and Jamaame.
+
+- Kismayo (Lower Juba): With a local p-value well below 0.05 (1.70e-07) and a negative local I (-0.79), Kismayo is also classified as a Low-High spatial outlier. Despite experiencing 17 drone strikes, it recorded 0 maximum civilian casualties itself while directly bordering the high-casualty neighbors of Jamaame and Badhaadhe.
 
 
-Null: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Somalia's districts, so a district's civilian casualties has no positive correlation with that of neighboring areas. Alt: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties (same for low casualty areas) more strongly than would occur under random chance.
-
-p-value 0.074 so reject null, conclude statistically significant positive civilian casualty clustering.   
-
-Now looking at Local Moran.
-
-Shows where exactly spatial clustering is actually happening (global moran established that spatial clustering exists, now we want to know where). Examine both local I and local P.
-
-Jamaame (Lower Juba) - local p < 0.05 (2.28e-05), local I > 0 (3.92), so High-High hotspot, High casualties itself (13 > national mean 1.78) and borders high casualty neighbors. Max civilians killed is highest at 13 - center of Somalia's civilian casualty cluster.   
-
-Jilib (Middle Juba) - local p < 0.05 (1.85e-04), local I > 0 (0.05), High - High, max civilians killed 2 (above the national district mean of 1.78), so it is a secondary hotspot (high casualties itself, borders high casualty neighbor - Jamaame). 
-
-Badhaadhe (Lower Juba) - local p < 0.05 (6.48e-07), local I > 0 (0.12), High - High, max civilians killed 2 (above national district mean of 1.78), so also part of the southern High-High cluster (borders Jamaame). 
-
-Baardheere (Gedo) - local p < 0.05 (5.82e-03), local I < 0 (-0.29), max civilians killed 0, so Low High. It had low casualties itself (below national mean 1.78) but borders high casualty neighbors (Jilib). 
-
-Saakow (Middle Juba) - local p < 0.05 (3.20e-04), local I < 0 (-0.47), max civilians killed 0, so also Low High. Low casualties itself, but borders high casualty neighbors (Jilib).
-
-Marka (Lower Shabelle) - local p < 0.05 (2.49e-02), local I < 0 (-0.29), max civilians killed 0, so also Low High. Low casualties itself, but borders a high-casualty area.
-
-Bu'aale (Middle Juba) - local p < 0.05 (1.13e-03), local I < 0 (-0.38), max civilians killed 0, so also Low High. Low casualties itself, but borders high casualty neighbors (Jilib / Jamaame). 
-
-Kismayo (Lower Juba) - local p < 0.05 (1.70e-07), local I < 0 (-0.79), max civilians killed 0, so also Low High. Low casualties itself (despite having 17 strikes), but borders high casualty neighbors (Jamaame / Badhaadhe).
-
-(First check if p < 0.05 - significant, so proceed. Then local I if > 0 then the region and its neighbors have matching levels - high/high or low/low. If local I < 0, then it is high/low or low/high. If local I > 0 and the region's casualties > national mean (1.78), then high/high. Otherwise, Low-Low. If local I < 0, if region casualties > mean, high-low. Otherwise Low-High.)
+Taken together, these Local Moran's I results pinpoint the Juba River Valley in southern Somalia as the primary geographic center of civilian casualties from U.S. strikes. Specifically, Jamaame serves as the core epicenter of Somalia's civilian casualty cluster, flanked by Jilib to the north and Badhaadhe to the south as adjacent secondary hotspots. Neighboring districts like Kismayo, Bu'aale, Saakow, Baardheere, and Marka form a ring of low-casualty buffer zones surrounding this concentrated high-casualty corridor.

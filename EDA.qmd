@@ -4,6 +4,10 @@ author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
 format: pdf
 ---
 
+```{r}
+knitr::opts_chunk$set(dev = "ragg_png")
+```
+
 ```{r, message = FALSE, warning = FALSE}
 # Data Read - Kevin
 knitr::opts_chunk$set(dev = "ragg_png")
@@ -116,6 +120,9 @@ The Pakistan data is more detailed, but the Somalia and Yemen data is more likel
 ### Strikes Overtime by Country
 
 ```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
 all_strikes |>
   mutate(year = floor_date(date, "year")) |>
   count(country, year) |>
@@ -136,6 +143,9 @@ This timeline of strikes (either air or drone) by country shows a distinct cycli
 # Casualty and Human Impact Analysis
 
 ```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
 all_strikes |>
   group_by(country) |>
   summarize(

@@ -1,0 +1,287 @@
+---
+title: "Limiting Civilian Casualties in Middle Eastern Military Strikes"
+editor: visual
+author:
+  - name: Angie Sun
+    email:  angiesun@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Connor Davidson
+    email:  cdavidson2024@gmail.com
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Kevin Baer
+    email: kevinbaer@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Mikey Chen
+    email: mchen123@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+  - name: Molly Kim
+    email:  mollykim@ucla.edu
+    affiliations:
+      - id: ucla
+        name: UCLA
+number-sections: true
+toc: true
+abstract: |
+  Too many civilians are killed via military strikes carried out by the United States Military. This paper aims to identify areas in three Middle Eastern countries (Yemen, Pakistan, and Somalia) where civilian casualties are clustered, as well as the types of strikes most likely to cause civilian casualties. This analysis is conducted using high-quality statistical analysis tools, including Analysis of Variance (ANOVA), Global Moran's I, Local Moran's I, and heatmap visualizations. This analysis allows the United States Military to have more insight into where these civilian casualties occur and what strikes cause them, giving the opportunity for improvement in civilian safety in the future.
+thanks: |
+  Quarto template from Andrew Heiss <https://github.com/andrewheiss/hikmah-academic-quarto>.
+format:
+  hikmah-pdf: default
+---
+
+# Introduction
+
+Following 9/11, the U.S. launched a number of military operations with the goal of eliminating Islamist terrorist groups around the globe. While the invasion of Afghanistan in 2001 is the most well-known, other operations were conducted in Pakistan, Yemen, and Somalia. One notable example of these operations was Operation Neptune Spear in May 2011, which resulted in the killing of Osama Bin Laden at a compound in Islamabad, Pakistan. Most strikes in these countries, however, occurred using remote methods such as drone strikes and cruise missile attacks. These methods and others, however, have resulted in civilian casualties across hundreds of strikes. The Kunduz hospital airstrike in October 2015, when a U.S. Air Force AC-130 attacked a trauma center and killed 42 civilians, including medical personnel, is an unfortunate example. Understanding which attack types correspond to the highest number and rate of civilian casualties can help U.S. military planners make more careful considerations to protect innocent lives.
+
+Our research questions are:
+
+1.  Which strike types result in the highest number of civilian casualties?
+2.  Which areas in each given country were more likely to see higher numbers of civilian casualties?
+
+Answering these questions may better equip the U.S. military and others in the protection of civilian lives and do good in the world. We will begin by examining past work, and the data available to us, before conducting our analysis of the two research questions, then ending with a conclusion and discussion of future work.
+
+------------------------------------------------------------------------
+
+# Literature Review
+
+Existing research on civilian casualties of U.S. strikes has centered primarily on summary statistics in service of a broader analysis, although there has been some statistical research concerning civilian casualties as part of the war on terror. As an example of the former, one study from the Watson Institute for International and Public Affairs at Brown University (Crawford, 2020) analyzed the impact of rules of engagement on civilian casualties in Afghanistan. The rules of engagement were quantified by the number of weapons released from the air, as looser rules allowed for a higher number of releases while tighter rules minimized the number allowed. Overall, they found that with the loosening of the rules in 2017, the number of releases increased rapidly, with the number of civilian casualties increasing in tandem. A similar study (Mwatana for Human Rights, 2026) analyzed civilian casualties as a consequence of U.S. strikes in Yemen between 2023 and 2025 as part of operations against the Houthis. Unlike the previous study, this one was more concerned with the outcomes of U.S. operations, including damage to civilian infrastructure.
+
+One of the first instances of statistical analysis of civilian casualties was a 2013 study (Avram, 2013), which looked at causes of death during the Iraq War. Correlations were analyzed using ANOVA to determine which groups were responsible (ex. Iraqi forces, U.S. forces, and insurgent forces), and subsequently which groups were the most responsible based on the correlations. Using this method, it was determined that civilian casualties were weakly negatively correlated with U.S. forces killed in action (p \< 0.05). More relevant, however, was a study (Johnston & Sarbahi, 2016) which took a much more statistical approach in identifying the impacts of drone strikes on terrorist attacks in Pakistan. The study identified the inadequacies of a traditional two-level fixed effects model, and as such constructed a spatial-lag model with two-level fixed effects to account for spatial correlations. While the results themselves did not make any suggestions about the impacts of drone strikes on civilian casualties, the methodology proved useful in finding that killing terrorist leaders decreased attack lethality, and similarly that drone strikes decreased the number of terrorist attacks in an immediate area.
+
+------------------------------------------------------------------------
+
+# Data Characteristics and Exploration
+
+Our combined dataset contains a total of 944 records from three countries: Pakistan (430), Somalia (190), and Yemen (324), with 21 fields in total. The dataset includes different types of variables, such as categorical variables for country, location, and strike type, numerical variables for casualty estimates, and dates for when each event occurred. We also looked at the number of unique values in each field. For example, there are 782 unique dates and 488 unique locations, which shows that some events occurred on the same dates or in the same locations. The way the locations were recorded, however, meant that some strikes took place in multiple locations, while some administrative divisions were recorded under differing romanizations. Hadhramaut Governorate in Yemen, for example, was romanized as Hadhramout and Hadramout.
+
+We also noticed a considerable amount of missing data, especially in variables such as strike type, area, and province. However, this is mainly because the three datasets were originally collected separately and do not all contain the same fields. For example, the area variable is only available for Pakistan, while the province is used for Yemen. Interestingly, the casualty-related variables have no missing values in the combined dataset. Overall, these differences are important to consider when comparing the three countries, since not all variables are recorded in the same way.
+
+![](images/strikes_over_time.png){fig-align="center" width="480"}
+
+We can see how the strike frequency varies over time in each of the three countries. This timeline shows a distinct cyclical pattern and clear peaks in strike activity for each country. The most strikes occur first in Pakistan around 2010, with strikes in Pakistan largely declining thereafter. Then, the next peak in strikes occured in Yemen around 2012, followed by Somalia in 2019. All strikes experienced sharp declines either in or before 2020.
+
+Although not substantially discussed in this report, it's important to keep in mind the political leadership in the United States throughout these different periods, and how that may impact strike location and willingness to accept civilian casualties.
+
+![](images/barchart_eda.png){fig-align="center" width="480"}
+
+Using the minimum casualty estimates, it is evident that Pakistan had the highest number of casualties (and injuries) in all categories. This makes sense and aligns with the U.S. Strikes over time by Country graph, as Pakistan had the highest number of total attacks so it would be reasonable to expect the highest casualties there as well. Yemen had the second highest casualties in all categories, which also aligns with how the Strikes Overtime shows that it had the second-highest attacks. Finally, there were the least casualties across all categories in Somalia, which had the least total strike activity.
+
+One question that we considered was whether to use the min or max casualty projections in our analysis. We ended up using the maximum civilian casualty projection, to take a worst-case scenario approach.
+
+![](images/min_max_differences.png){fig-align="center" width="480"}
+
+This was done after analysis of whether the projections were roughly equal across the three countries of study. Our analysis suggests that the Pakistan data is more accurate, with consistently smaller ranges, but fewer with a difference of 0, indicating more careful collection. The Somalia and Yemen data appears to be of very similar quality in this respect.
+
+------------------------------------------------------------------------
+
+# Which Strike Type Results in the Highest Number of Civilian Casualties?
+
+## Methods
+
+To compare civilian casualties across strike types, we analyzed the 397 strikes in Somalia and
+Yemen that the source records as confirmed U.S. strikes. Pakistan was excluded because its
+dataset does not record strike type. Strikes recorded only as possible U.S. strikes were also
+excluded, because confirmation status overlapped heavily with strike type: 107 of the 125
+crewed airstrike records were unconfirmed. Using the first attack type listed for each strike, we
+grouped the roughly 50 recorded descriptions into four types: drone strikes, air or drone strikes
+with an unspecified platform, crewed air or missile strikes, and ground or joint operations. The
+response was the minimum reported number of civilians killed per strike. We fit the planned one-way ANOVA and checked its assumptions with residual plots, the Shapiro–Wilk test and
+Levene’s test. Because the casualty counts were mostly zeros with a few very large values,
+we also used methods that do not assume normality or equal variances: Welch’s ANOVA,
+the Kruskal–Wallis test, and permutation F tests with 5,000 shuffles of the strike-type labels,
+one of which shuffled labels only within each country. Pairwise differences were assessed with
+Wilcoxon rank-sum tests with Holm-adjusted p-values.
+
+## Results
+
+| Strike type                  | Strikes | Mean | Max | \% killing 1+ civilian |
+|:-----------------------------|:-------:|:----:|:---:|:----------------------:|
+| Drone strike                 |   140   | 0.49 | 30  |          12.1          |
+| Air or drone (unspecified)   |   219   | 0.06 |  7  |          1.8           |
+| Crewed air or missile strike |   18    | 3.67 | 44  |          27.8          |
+| Ground or joint operation    |   20    | 1.95 | 25  |          20.0          |
+
+: Minimum reported civilians killed per strike by strike type (confirmed U.S. strikes in Somalia and Yemen)
+
+For every strike type, the median strike reported no civilian deaths. The share of strikes that killed at least one civilian ranged from 1.8% for air or drone strikes with an unspecified platform to 27.8% for crewed air or missile strikes. The ANOVA assumptions were not met: the residuals were strongly non-normal (Shapiro–Wilk W = 0.25, p \< 0.001), and the largest group standard deviation was about 20 times the smallest. The planned ANOVA found a difference in mean civilian deaths across strike types, F(3, 393) = 9.67, p \< 0.001, $\eta^2$ = 0.069, meaning strike type explained about 7% of the variation. Methods that do not rely on those assumptions agreed that strike types differ (Kruskal–Wallis $\chi^2$(3) = 30.35, p \< 0.001; permutation test p = 0.002; within-country permutation test p = 0.004). However, Welch's ANOVA, which allows unequal variances, was not significant, F(3, 42.3) = 2.47, p = 0.075. In pairwise tests, strikes with an unspecified platform killed fewer civilians than each of the other three types (all Holm-adjusted p \< 0.001), while drone strikes, crewed air or missile strikes, and ground or joint operations could not be distinguished from one another (smallest adjusted p = 0.129). The highest average, 3.67 civilians per crewed air or missile strike, came from only 18 strikes and was driven largely by the December 2009 strike in Al Majala, Yemen (44 civilians killed). Conclusions were unchanged when unconfirmed strikes were included (permutation test p = 0.021) and when that strike was removed (p = 0.008); the Kruskal–Wallis test gave p \< 0.001 in both cases.
+
+![Minimum reported civilians killed per strike by strike type (confirmed U.S. strikes in Somalia and Yemen).](images/anova_strike_type.png){fig-align="center" width="480"}
+
+------------------------------------------------------------------------
+
+# Which Areas in each Country were most likely to see greater Civilian Casualties?
+
+## Methods
+
+To determine which areas in each country experienced high civilian casualties, we conducted
+three separate country-level spatial autocorrelation analyses for Pakistan, Somalia, and Yemen.
+We analyzed each country separately because they are not geographically contiguous and the
+datasets record subnational geographies differently.
+
+For each country, we constructed a spatial correlation framework by comparing a region’s own
+outcome (first drone strike counts, and subsequently civilian casualty counts) as the response
+variable against the weighted average of those same outcomes in its immediate neighboring
+regions, which serves as the spatially lagged explanatory term. Neighbors are defined using a
+row-standardized, first-order Queen contiguity matrix, which assigns equal weights to all bordering regions within the same country. This spatial structure is encompassed by the following
+steps. We first applied Global Moran’s I to test whether drone strikes exhibit spatial autocorrelation across neighboring regions, and then apply Global Moran’s I to civilian casualties to evaluate whether similar casualty levels cluster geographically, such as whether high casualties
+lie near high casualties in neighboring regions, and vice versa for low casualties. Finally, we
+used Local Indicators of Spatial Association (Local Moran’s I) on civilian casualties to pinpoint
+specific high-casualty hotspot regions surrounded by similar high-casualty neighbors.
+
+## Results
+
+### Yemen
+
+![Strike Locations in Yemen](images/geospatial_yemen_strikes.png){fig-align="center" width="480"}
+
+Under complete spatial randomness, the expected Global Moran's I is -0.05. Our observed test statistic of 0.41 is substantially higher than this baseline, indicating strong positive spatial clustering of drone strikes.
+
+-   Null Hypothesis: Drone strike counts are distributed randomly across Yemen with no geographic clustering, meaning a particular governorate's strike count has no relationship with the strike counts of its bordering neighbors.
+
+-   Alternative Hypothesis: Positive spatial clustering exists, meaning governorates with high strike counts are geographically clustered next to other governorates with high counts—and low-strike governorates similarly border other low-strike governorates—more frequently than would occur by random chance.
+
+The resulting p-value of 0.0004 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering.
+
+To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.004 and confirming the robustness of our conclusion.
+
+![Casualty Locations in Yemen](Heatmap_Report_Documents/yemen_heatmap_hq.png){fig-align="center" width="480"}
+
+Turning to the spatial correlation of civilian casualties, the Global Moran's test yields a p-value of 0.048, which is statistically significant at the 5% level.
+
+-   Null Hypothesis: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Yemen's governorates, meaning a governorate's civilian casualty count has no positive correlation with that of its neighboring areas.
+
+-   Alternative Hypothesis: Governorates with high civilian casualties cluster geographically next to other governorates with high civilian casualties, and low-casualty governorates similarly border other low-casualty areas, more strongly than would occur under random chance.
+
+Because the p-value of 0.048 falls below our 0.05 significance threshold, we reject the null hypothesis and conclude that there is statistically significant positive spatial clustering of civilian casualties.
+
+While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each governorate, we examine both its local p-value and local I statistic against the national mean of 14.68 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the governorate and its neighbors share similar casualty levels: if the governorate's casualties exceed the national mean of 14.68, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a governorate differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+-   Abyan: With a local p-value below 0.05 and a positive local I, Abyan is classified as a High-High hotspot. It experienced high casualties itself, reaching the national maximum of 146 civilians killed, while also bordering other high-casualty neighbors.
+
+-   Shabwah: With a local p-value below 0.05 and a positive local I, Shabwah is also classified as a High-High cluster. Recording a maximum of 31 civilians killed, it functions as a secondary hotspot with high casualties that borders another high-casualty neighbor in Abyan.
+
+-   Aden: With a local p-value below 0.05 and a negative local I, Aden is classified as a Low-High spatial outlier. It recorded 0 maximum civilian casualties itself, yet directly borders a high-casualty neighbor in Abyan.
+
+-   Lahj: With a local p-value below 0.05 and a negative local I, Lahj is also classified as a Low-High spatial outlier. Like Aden, it recorded 0 maximum civilian casualties while bordering the high-casualty governorate of Abyan.
+
+Taken together, these Local Moran's I results pinpoint southern Yemen as the primary geographic center of civilian casualties from U.S. strikes. Specifically, Abyan serves as the core epicenter of the civilian casualty cluster, flanked by Shabwah as an adjacent secondary hotspot, while neighboring Aden and Lahj remain isolated low-casualty pockets on the periphery of Abyan's high-casualty zone.
+
+### Pakistan
+
+Note: All operations conducted in Pakistan were done via drone strike, utilizing either the MQ-1 "Predator" or MQ-9 "Reaper."
+
+![Strike Locations in Pakistan](images/geospatial_pakistan_strikes.png){fig-align="center" width="480"}
+
+Under complete spatial randomness, the expected Global Moran's I is -0.0008. Our observed test statistic of 0.099 is higher than this baseline, indicating positive spatial clustering of drone strikes in Pakistan.
+
+-   Null Hypothesis: Drone strike counts are distributed randomly across Pakistan with no geographic clustering, meaning a particular region's strike count has no relationship with the strike counts of its bordering neighbors.
+
+-   Alternative Hypothesis: Positive spatial clustering exists, meaning regions with high strike counts are geographically clustered next to other regions with high counts, and low-strike regions similarly border other low-strike regions, more frequently than would occur by random chance.
+
+The resulting p-value \< 0.00001 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering in Pakistan drone strikes.
+
+To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.025 and confirming the robustness of our conclusion.
+
+![Casualty Locations in Pakistan](Heatmap_Report_Documents/pakistan_heatmap_hq.png){fig-align="center" width="480"}
+
+Turning to the spatial correlation of civilian casualties in Pakistan, the Global Moran's test yields a p-value of 0.025, which is statistically significant at the 5% level.
+
+-   Null Hypothesis: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Pakistan's districts, meaning a district's civilian casualty count has no positive correlation with that of its neighboring areas.
+
+-   Alternative Hypothesis: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties, and low-casualty districts similarly border other low-casualty areas, more strongly than would occur under random chance.
+
+Because the p-value of 0.025 falls below our 0.05 significance threshold, we reject the null hypothesis and conclude that there is statistically significant positive spatial clustering of civilian casualties.
+
+While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each district, we examine both its local p-value and local I statistic against the national district mean of roughly 6.1 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of roughly 6.1, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+-   North Waziristan: With a local p-value well below 0.05 (5.83e-06) and a strongly positive local I (6.30), North Waziristan is classified as a High-High hotspot. It experienced high casualties itself, reaching the national maximum of 634 civilians killed, while also bordering other high-casualty neighbors.
+
+-   South Waziristan: With a local p-value below 0.05 (1.82e-04) and a positive local I (3.98), South Waziristan is also classified as a High-High cluster. Recording a maximum of 204 civilians killed, it functions as a major secondary hotspot with high casualties that borders another high-casualty neighbor in North Waziristan.
+
+-   Kurram: With a local p-value below 0.05 (2.03e-07) and a positive local I (0.10), Kurram is likewise part of the High-High cluster. Recording a maximum of 10 civilians killed, which sits above the national district mean, it combines elevated local casualties with proximity to its high-casualty neighbor in North Waziristan.
+
+-   Bannu: With a local p-value below 0.05 (8.64e-12) and a negative local I (-0.27), Bannu is classified as a Low-High spatial outlier. It recorded only 3 maximum civilian casualties, falling below the national mean, yet directly borders a high-casualty neighbor in North Waziristan.
+
+-   Hangu: With a local p-value below 0.05 (3.29e-06) and a negative local I (-0.27), Hangu is also classified as a Low-High spatial outlier. It recorded 0 maximum civilian casualties itself while bordering the high-casualty neighbors of North Waziristan and Kurram.
+
+-   Karak: With a local p-value below 0.05 (3.91e-05) and a negative local I (-0.21), Karak is similarly classified as a Low-High spatial outlier. Like Hangu, it recorded 0 maximum civilian casualties while bordering the high-casualty district of North Waziristan.
+
+Taken together, these Local Moran's I results pinpoint the former Federally Administered Tribal Areas along Pakistan's northwestern border as the primary geographic center of civilian casualties from U.S. strikes. Specifically, North Waziristan serves as the core epicenter of the civilian casualty cluster, flanked by South Waziristan as a major secondary hotspot and Kurram as an adjacent northern extension. The neighboring Bannu, Hangu, and Karak regions remain low-casualty buffer zones along the eastern edge of this high-casualty region.
+
+### Somalia
+
+![Strike Locations in Somalia](images/geospatial_somalia_strikes.png){fig-align="center" width="480"}
+
+Under complete spatial randomness, the expected Global Moran's I is -0.0141. Our observed test statistic of 0.37 is substantially higher than this baseline, indicating strong positive spatial clustering of drone strikes across Somalia.
+
+-   Null Hypothesis: Drone strike counts are distributed randomly across Somalia with no geographic clustering, meaning a particular region's strike count has no relationship with the strike counts of its bordering neighbors.
+
+-   Alternative Hypothesis: Positive spatial clustering exists, meaning regions with high strike counts are geographically clustered next to other regions with high counts, and low-strike regions similarly lie near other low-strike regions, more frequently than would occur by random chance.
+
+The resulting p-value of \<0.00001 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering in Somalia drone strikes.
+
+To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.002 and confirming the robustness of our conclusion.
+
+![Casualty Locations in Somalia](Heatmap_Report_Documents/somalia_heatmap_hq.png){fig-align="center" width="480"}
+
+Turning to the spatial correlation of civilian casualties in Somalia, the Monte Carlo simulation of Global Moran's I yields a p-value of 0.058, which is only marginally significant. Because this p-value sits slightly above the standard 5% cutoff (though within a 10% threshold), it suggests weak overall spatial correlation of civilian casualties across the country.
+
+-   Null Hypothesis: Maximum reported civilian casualties from U.S. strikes are distributed randomly across Somalia's districts, meaning a district's civilian casualty count has no positive correlation with that of its neighboring areas.
+
+-   Alternative Hypothesis: Districts with high civilian casualties cluster geographically next to other districts with high civilian casualties, and low-casualty districts similarly border other low-casualty areas, more strongly than would occur under random chance.
+
+Because the p-value of 0.058 fails to meet a strict 5% significance threshold, we cannot reject the null hypothesis at the 5% level, though the result provides marginal evidence at the 10% level of weak positive spatial clustering.
+
+While Global Moran's I evaluates whether broad spatial clustering exists overall, we use Local Moran's I to uncover localized pockets of clustering that may be masked in a national-level test. To classify each district, we examine both its local p-value and local I statistic against the national district mean of 1.78 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of 1.78, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+-   Jamaame (Lower Juba): With a local p-value below 0.0001 and a strongly positive local I (3.92), Jamaame is classified as a High-High hotspot. Across 8 strikes, it experienced high casualties itself, reaching the national maximum of 13 civilians killed (well above the national mean of 1.78), while also bordering other high-casualty neighbors.
+
+-   Jilib (Middle Juba): With a local p-value below 0.0001 and a positive local I (0.05), Jilib is classified as a High-High hotspot. Across 12 strikes, it recorded a maximum of 2 civilians killed, which exceeds the national district mean of 1.78, functioning as a secondary hotspot that directly borders its high-casualty neighbor in Jamaame.
+
+-   Badhaadhe (Lower Juba): With a local p-value below 0.000001 and a positive local I (0.12), Badhaadhe is also part of the southern High-High cluster. Across 2 strikes, it recorded a maximum of 2 civilians killed (above the 1.78 national mean), combining elevated local casualties with proximity to its high-casualty neighbor in Jamaame.
+
+-   Baardheere (Gedo): With a local p-value below 0.01 and a negative local I (-0.29), Baardheere is classified as a Low-High spatial outlier. Despite experiencing 8 strikes, it recorded 0 maximum civilian casualties, falling below the national mean of 1.78, while directly bordering a high-casualty neighbor in Jilib.
+
+-   Saakow (Middle Juba): With a local p-value below 0.001 and a negative local I (-0.47), Saakow is also classified as a Low-High spatial outlier. Across 3 strikes, it recorded 0 maximum civilian casualties itself while bordering the high-casualty district of Jilib.
+
+-   Marka (Lower Shabelle): With a local p-value of .025 and a negative local I (-0.29), Marka is similarly classified as a Low-High spatial outlier. Across 12 strikes, it recorded 0 maximum civilian casualties while bordering a high-casualty area.
+
+-   Bu'aale (Middle Juba): With a local p-value of 0.001 and a negative local I (-0.38), Bu'aale is classified as a Low-High spatial outlier. Across 1 strike, it recorded 0 maximum civilian casualties while bordering the high-casualty neighbors of Jilib and Jamaame.
+
+-   Kismayo (Lower Juba): With a local p-value well below 0.000001 and a negative local I (-0.79), Kismayo is also classified as a Low-High spatial outlier. Despite experiencing 17 drone strikes, it recorded 0 maximum civilian casualties itself while directly bordering the high-casualty neighbors of Jamaame and Badhaadhe.
+
+Taken together, these Local Moran's I results pinpoint the Juba River Valley in southern Somalia as the primary geographic center of civilian casualties from U.S. strikes. Specifically, Jamaame serves as the core epicenter of Somalia's civilian casualty cluster, flanked by Jilib to the north and Badhaadhe to the south as adjacent secondary hotspots. Neighboring districts like Kismayo, Bu'aale, Saakow, Baardheere, and Marka form a ring of low-casualty buffer zones surrounding this concentrated high-casualty corridor.
+
+------------------------------------------------------------------------
+
+# Conclusion and Areas of Future Study
+
+In the work presented above, we identify hotspots of civilian causalities throughout Yemen, Pakistan, and Somalia. Our findings can be used to support U.S. military planners, policymakers, and oversight bodies in minimizing civilian harm during future counter-terrorism operations. These geographic casualty hotspots can help planners to better tailor civilian-protection protocols in those areas rather than applying blanket rules across the entire region of interest. These results can also help aid organizations and NGOs prioritize medical infrastructure and aid supplies in heavily affected regions.
+
+Furthermore, by identifying which strike types result in the highest civilian casualties, we allow commanders to favor lower-impact options when possible, minimizing collateral damage. However, because of the limited data, we didn't show a significantly significant result. More research and data might provide an answer which could support the enactment of stricter oversight and authorization sign-offs before implementing higher-risk strike types.
+
+In the future we also wish to expand our work from one military conducting strikes and three countries of strike location for more data and greater generality of our outcomes. This might allow more statistically significant results for greater impact in the military and policy discussion around the prevention of civilian causalities.
+
+# Appendix 1: Works Cited
+
+Avram, M. (2013). Civilian Deaths and the Iraq War: Who is Responsible? *Journal of Purdue Undergraduate Research*, *3*(1). <https://doi.org/10.5703/jpur.03.1.01>
+
+Crawford, N. (2020). *Afghanistan's Rising Civilian Death Toll Due to Airstrikes, 2017-2020*. Watson Institute for International and Public Affairs. <https://costsofwar.watson.brown.edu/sites/default/files/papers/Crawford-Civilian-Death-Toll-in-Afghanistan.pdf>.
+
+Johnston, P. B., & Sarbahi, A. K. (2016). The Impact of US Drone Strikes on Terrorism in Pakistan. *International Studies Quarterly*, *60*(2), 203--219. <http://www.jstor.org/stable/43869067>
+
+Mwatana for Human Rights (2026). Deaths and Human Costs of U.S. Airstrikes on Civilian Populations in Yemen (December 2023 - May 2025). Watson Institute for International and Public Affairs. <https://cdn.prod.website-files.com/680e3db2ba5a3deea9f1f0a6/6aa28fe03696e0bf7337fdc4_Deaths%20and%20Human%20Costs%20of%20U.S.%20Airstrikes_compressed.pdf>.
+
+------------------------------------------------------------------------
+
+# Appendix 2: Code
+
+All code is available in our GitHub repository: <https://github.com/kevbaer/Stats_140xp_Final_Project>

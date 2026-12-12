@@ -10,15 +10,14 @@ format:
     institution-logo: "images/UCLAStats.png"
     univ-logo-scale: "100"
     univ-logo-column-size: "10"
-    title-column-size: "22"
+    title-column-size: "24"
     title-font-size: "64"
     authors-font-size: "32"
     footer-text: "STATS 140XP · Statistical Consulting · Fall 2026"
     footer-url: "https://statistics.ucla.edu/"
-    footer-emails: "Group 2 · Progress Check-In"
+    footer-emails: "Group 2"
     footer-color: "2774AE"
     footer-textcolor: "FFFFFF"
-    keywords: ["Civilian casualties", "Counterterrorism strikes", "ANOVA", "Spatial autocorrelation", "Moran's I"]
 knitr:
   opts_chunk:
     dev: "ragg_png"
@@ -33,162 +32,211 @@ knitr:
 #let ucla-gold = rgb("#FFD100")
 #let ucla-lightgold = rgb("#FFF6CC")
 
-#set text(size: 18pt)
-#set par(spacing: 0.85em)
+#set text(size: 20pt)
+#set par(spacing: 0.75em)
 #show heading: set text(fill: ucla-darkblue)
 
 // Clean table style: shaded bold header row, no grid lines.
-#set table(stroke: none, inset: (x: 10pt, y: 8pt), fill: (x, y) => if y == 0 { ucla-lightblue })
+#set table(stroke: none, inset: (x: 10pt, y: 7pt), fill: (x, y) => if y == 0 { ucla-lightblue })
 #show table.cell.where(y: 0): set text(weight: "bold")
 
 // Big-number callout used in the Data section.
 #let stat(num, label) = align(center)[
-  #text(size: 46pt, weight: "bold", fill: ucla-blue)[#num] \
+  #text(size: 40pt, weight: "bold", fill: ucla-blue)[#num] \
   #text(size: 16pt)[#label]
 ]
-
-// Dashed box that marks where a figure will go once it is made.
-#let placeholder(height: 4in, body) = block(
-  width: 100%,
-  height: height,
-  fill: luma(246),
-  stroke: (paint: luma(165), thickness: 2pt, dash: "dashed"),
-  radius: 10pt,
-  align(center + horizon, text(size: 18pt, fill: luma(110), style: "italic", body)),
-)
 ```
 
 # Background
 
-Following 9/11, the U.S. launched military operations against Islamist terrorist groups in **Pakistan, Yemen, and Somalia**, mostly using remote methods such as drone strikes and cruise missile attacks. These have resulted in civilian casualties across hundreds of strikes. Knowing which attack types correspond to the highest number and rate of civilian casualties can help U.S. military planners make more careful considerations.
+After 9/11, the U.S. carried out strikes against Islamist militant groups in **Pakistan, Somalia, and Yemen**, mostly with drones, and hundreds of these strikes killed civilians. Knowing which strike types and places are deadliest can help reduce civilian harm.
 
-## Prior Work
+## The War on Terror
 
--   **Crawford (2020):** looser rules of engagement in Afghanistan (2017) meant more weapons released from the air and more civilian casualties.
--   **Avram (2013):** ANOVA on Iraq War deaths; civilian casualties weakly negatively correlated with U.S. forces killed in action (p \< 0.05).
--   **Johnston & Sarbahi (2016):** spatial-lag model with two-level fixed effects; drone strikes decreased terrorist attacks in the immediate area.
+-   **Pakistan:** Taliban and al-Qaeda insurgency in the tribal areas (FATA) after Tora Bora.
+-   **Somalia:** al-Qaeda affiliate al-Shabaab, active in the south since Ethiopia's 2006 invasion.
+-   **Yemen:** al-Qaeda since the 1990s (USS *Cole*); escalation after 2011 and the Houthi rebellion.
+
+## U.S. Military Hardware
+
+```{=typst}
+#grid(
+  columns: (1.5fr, 1fr),
+  column-gutter: 18pt,
+  [
+    - *Crewed aircraft:* F-15E Strike Eagle, AC-130U
+    - *Drones:* MQ-1 Predator, MQ-9 Reaper
+    - *Missiles:* AGM-114 Hellfire, AGM-65 Maverick, AGM-154 JSOW, AGM-176 Griffin, SLAM-ER
+    - *Bombs:* Paveway laser-guided bombs, JDAMs
+  ],
+  [
+    #image("images/mq1_predator.jpg", width: 100%)
+    #v(-8pt)
+    #align(center, text(size: 14pt)[MQ-1 Predator. Photo: U.S. Air Force.])
+  ],
+)
+```
 
 # Research Questions
 
 ::: {.block fill="ucla-lightblue" inset="18pt" radius="10pt" stroke="(left: 8pt + ucla-blue)" width="100%"}
-Few statistical works isolate the specific **operational** and **geographic** drivers of civilian harm. We examine U.S. strikes across both method and location:
-
 **RQ1.** Which strike types result in the highest number of civilian casualties?
 
-**RQ2.** Which areas in each given country were more likely to see higher numbers of civilian casualties?
+**RQ2.** Which areas in each country were more likely to see higher numbers of civilian casualties?
 :::
 
 # Data
 
+**944 strike records** (2002–2020) from the **Bureau of Investigative Journalism**: 430 in Pakistan, 190 in Somalia and 324 in Yemen. Locations and strike types had to be standardized, and deaths are reported as minimum–maximum ranges.
+
 ```{=typst}
-#v(6pt)
-#grid(
-  columns: (1fr, 1fr, 1fr, 1fr),
-  gutter: 10pt,
-  stat("944", "strike records"),
-  stat("21", "fields"),
-  stat("782", "unique dates"),
-  stat("488", "unique locations"),
-)
-#v(10pt)
+#v(2pt)
+#figure(
+  grid(
+    columns: (1fr, 1fr),
+    column-gutter: 14pt,
+    image("images/eda_strikes_over_time.png", width: 100%),
+    image("images/eda_casualties_by_country.png", width: 100%),
+  ),
+  kind: image,
+  caption: [Strikes per year (left) and casualties by country, minimum estimates (right). Strikes peaked in Pakistan in 2010, Yemen in 2012 and Somalia in 2019; Pakistan had the most deaths.],
+) <fig-eda>
 ```
-
-| Country  | Records | Strike type recorded?            | Planned spatial unit         |
-|----------------|----------:|----------------------------------|--------------------------------|
-| Pakistan |     430 | No separate variable             | Province                     |
-| Somalia  |     190 | Yes, with overlapping categories | Region (mapped from towns)   |
-| Yemen    |     324 | Yes, with overlapping categories | Province                     |
-
-: Combined dataset of U.S. strikes by country. {#tbl-data}
-
--   Datasets were collected separately, so fields differ (*area* only for Pakistan, *province* for Yemen), driving most missing values. Casualty variables have **no missing values**.
--   Location names need standardizing: Hadhramaut appears as *Hadhramout* and *Hadramout*, and some strikes span multiple locations.
 
 ```{=typst}
 #colbreak()
 ```
 
-# Methods
+# Statistical Analysis
 
-## RQ1: Strike Type, One-Way ANOVA
+## RQ1: Strike Type, ANOVA
 
--   **Response:** minimum reported civilian casualties per event. **Factor:** strike type.
--   First determine which strike-type categories can be reliably compared: Pakistan has no strike-type variable, and Somalia and Yemen include overlapping or uncertain classifications.
--   Examine distributions, outliers, and variability within each strike type to check ANOVA assumptions; consider alternative methods if they are not met.
--   If significant, run follow-up comparisons to identify which strike types differ.
+-   **Data:** 397 confirmed U.S. strikes in Somalia and Yemen, grouped into 4 strike types. Pakistan was excluded (no strike type recorded), as were 117 strikes listed only as "possible" U.S. strikes.
+-   **Response:** minimum reported civilians killed per strike. **Predictor:** strike type.
 
 $$
-H_0: \mu_1 = \mu_2 = \cdots = \mu_k \qquad H_A: \text{at least one } \mu_j \text{ differs}
+H_0: \mu_1 = \mu_2 = \mu_3 = \mu_4 \qquad H_A: \text{at least one } \mu_j \text{ differs}
 $$
 
 ```{=typst}
 #figure(
-  placeholder(height: 3.4in)[Figure in progress \ Civilian casualties by strike type],
-  kind: image,
-  caption: [Distribution of minimum reported civilian casualties within each strike type.],
-) <fig-strike>
+  table(
+    columns: (auto, auto, auto, auto, auto, auto, auto),
+    align: (left, right, right, right, right, right, right),
+    table.header[Strike type][n][Mean][SD][Median][Max][Killed 1+],
+    [Drone strike], [140], [0.49], [2.69], [0], [30], [12.1%],
+    [Air or drone (unspecified)], [219], [0.06], [0.53], [0], [7], [1.8%],
+    [Crewed air or missile strike], [18], [3.67], [10.50], [0], [44], [27.8%],
+    [Ground or joint operation], [20], [1.95], [5.80], [0], [25], [20.0%],
+  ),
+  caption: [Minimum reported civilians killed per strike. "Killed 1+" is the share of strikes that killed at least one civilian.],
+) <tbl-strike>
+
 ```
 
-## RQ2: Location, Spatial Autocorrelation
+**ANOVA assumptions were not met:**
 
--   Three **separate country-level** analyses, since the countries are not contiguous and record subnational geography differently.
--   Units: province for Pakistan and Yemen; administrative regions for Somalia, mapped from town-level locations after standardizing spellings.
+-   **Normal residuals:** No. Shapiro–Wilk W = 0.25, p \< 0.001.
+-   **Equal variances:** No. The largest group SD is about 20 times the smallest (10.50 vs. 0.53).
+-   **Why:** most strikes killed 0 civilians, and a few killed many.
+
+**So we also used** Kruskal–Wallis (compares ranks), Welch's ANOVA (allows unequal spreads) and a permutation F test (shuffles strike types 5,000 times).
+
+```{=typst}
+#figure(
+  table(
+    columns: (auto, auto, auto, auto, auto, auto),
+    align: (left + bottom, right + bottom, right + bottom, right + bottom, right + bottom, left + bottom),
+    table.header[Strikes analyzed][n][Kruskal– \ Wallis p][Permutation \ F p][Welch \ p][Highest \ mean],
+    [Confirmed only (main)], [397], [\<0.001], [0.002], [0.075], [Crewed air (3.67)],
+    [Including "possible"], [514], [\<0.001], [0.021], [0.034], [Ground (1.77)],
+    [Without the deadliest], [396], [\<0.001], [0.008], [0.062], [Ground (1.95)],
+  ),
+  caption: [Test results, and whether they change under different analysis choices.],
+) <tbl-tests>
+```
+
+::: {.block fill="ucla-lightgold" inset="16pt" radius="10pt" stroke="(left: 8pt + ucla-gold)" width="100%"}
+**Strike types differ in how often they kill civilians**, from 1.8% of unspecified air or drone strikes to 12–28% of the other types. Differences in the **average** number killed are not robust: they depend on a few very deadly strikes.
+:::
+
+## RQ2: Location, Moran's I
+
+-   Separate analysis for each country, by district (Pakistan, Somalia) or governorate (Yemen).
+-   Outcomes: number of strikes and **maximum** reported civilian deaths per region.
 -   Neighbors: row-standardized, first-order **Queen contiguity** weights $w_{ij}$.
 
 $$
 I = \frac{n}{\sum_i \sum_j w_{ij}} \cdot \frac{\sum_i \sum_j w_{ij}(x_i - \bar{x})(x_j - \bar{x})}{\sum_i (x_i - \bar{x})^2}
 $$
 
--   **Global Moran's I** tests whether similar casualty levels cluster near each other.
--   **Local Moran's I (LISA)** pinpoints high-casualty hotspots surrounded by high-casualty neighbors.
--   **Heatmaps** of total civilian casualties per region (minimum estimates), compared with the spatial results to see whether high-casualty areas are significantly clustered.
-
-# References {.unnumbered}
+-   **Global Moran's I:** do regions with similar values cluster together?
+-   **Local Moran's I:** where are the clusters? A **hotspot** (High–High) has local p \< 0.05, deaths above the national mean and high-casualty neighbors.
 
 ```{=typst}
-#set text(size: 14pt)
-#set par(justify: false, hanging-indent: 0.4in, spacing: 0.6em)
+#v(10pt)
+#block[
+  #set text(size: 15pt)
+  #set par(justify: false, hanging-indent: 0.4in, spacing: 0.5em)
+
+*References*
+
+The Bureau of Investigative Journalism. _Drone Warfare_ \[data set\]. thebureauinvestigates.com/projects/drone-war.
+
+Avram, M. (2013). Civilian Deaths and the Iraq War: Who is Responsible? _Journal of Purdue Undergraduate Research_, 3(1).
+
+Crawford, N. (2020). _Afghanistan's Rising Civilian Death Toll Due to Airstrikes, 2017–2020_. Watson Institute for International and Public Affairs.
+
+Johnston, P. B., & Sarbahi, A. K. (2016). The Impact of US Drone Strikes on Terrorism in Pakistan. _International Studies Quarterly_, 60(2), 203–219.
+
+Mwatana for Human Rights (2026). Deaths and Human Costs of U.S. Airstrikes on Civilian Populations in Yemen (December 2023 – May 2025). Watson Institute for International and Public Affairs.
+]
 ```
 
-Avram, M. (2013). Civilian Deaths and the Iraq War: Who is Responsible? *Journal of Purdue Undergraduate Research*, *3*(1).
-
-Crawford, N. (2020). *Afghanistan's Rising Civilian Death Toll Due to Airstrikes, 2017-2020*. Watson Institute for International and Public Affairs.
-
-Johnston, P. B., & Sarbahi, A. K. (2016). The Impact of US Drone Strikes on Terrorism in Pakistan. *International Studies Quarterly*, *60*(2), 203--219.
-
-Mwatana for Human Rights (2026). Deaths and Human Costs of U.S. Airstrikes on Civilian Populations in Yemen (December 2023 - May 2025). Watson Institute for International and Public Affairs.
-
 ```{=typst}
-#set text(size: 18pt)
-#set par(justify: true, hanging-indent: 0pt, spacing: 0.85em)
 #colbreak()
 ```
 
 # Geographic Patterns
 
 ```{=typst}
+#let map(path) = image(path, width: 100%, height: 3.2in, fit: "contain")
 #figure(
-  placeholder(height: 3.3in)[Heatmap in progress \ Pakistan],
+  grid(
+    columns: (1fr, 1fr),
+    column-gutter: 14pt,
+    row-gutter: 12pt,
+    align: center + horizon,
+    text(weight: "bold")[Strike locations], text(weight: "bold")[Civilian fatalities],
+    map("images/map_pakistan_strikes.png"), map("images/map_pakistan_fatalities.png"),
+    map("images/map_somalia_strikes.png"), map("images/map_somalia_fatalities.png"),
+    map("images/map_yemen_strikes.png"), map("images/map_yemen_fatalities.png"),
+  ),
   kind: image,
-  caption: [Total civilian casualties by province, Pakistan.],
-) <fig-pakistan>
+  caption: [U.S. strikes (left) and maximum reported civilian fatalities (right) by region.],
+) <fig-maps>
 
 #figure(
-  placeholder(height: 3.3in)[Heatmap in progress \ Somalia],
-  kind: image,
-  caption: [Total civilian casualties by administrative region, Somalia.],
-) <fig-somalia>
-
-#figure(
-  placeholder(height: 3.3in)[Heatmap in progress \ Yemen],
-  kind: image,
-  caption: [Total civilian casualties by province, Yemen.],
-) <fig-yemen>
+  table(
+    columns: (auto, auto, auto, 1fr),
+    align: (left + bottom, right + bottom, right + bottom, left + bottom),
+    table.header[Country][Strike \ clustering p][Casualty \ clustering p][Casualty hotspots],
+    [Pakistan], [\<0.00001], [0.025], [N. & S. Waziristan, Kurram],
+    [Somalia], [\<0.00001], [0.058], [Jamaame, Jilib, Badhaadhe#super[\*]],
+    [Yemen], [0.0004], [0.048], [Abyan, Shabwah],
+  ),
+  caption: [Moran's I results. #super[\*]Local hotspots only; not significant nationwide.],
+) <tbl-moran>
 ```
 
-# Potential Impacts
+**Low–High outliers** (few deaths beside hotspots): Bannu, Hangu, Karak (Pakistan); Aden, Lahj (Yemen).
+
+# Conclusion
 
 ::: {.block fill="ucla-lightgold" inset="18pt" radius="10pt" stroke="(left: 8pt + ucla-gold)" width="100%"}
--   **Strike type:** commanders can favor lower-impact options, and a significant casualty gap supports stricter oversight and authorization sign-offs for higher-risk strike types.
--   **Geography:** planners can tailor civilian-protection protocols to hotspots instead of blanket rules, and aid organizations can prioritize medical infrastructure and supplies in heavily affected regions.
+-   **Strike type:** strikes differ in how often they kill civilians, not in how many on average.
+-   **Location:** deaths cluster in the Waziristans and Kurram (Pakistan) and Abyan and Shabwah (Yemen).
+-   **Impact:** protection measures and aid can target higher-risk strike types and hotspot regions.
 :::
+
+**Future work:** more countries (both conducting and receiving strikes), and more detailed data on what causes civilian casualties.

@@ -91,7 +91,7 @@
     width: width,
     height: height,
     margin: 
-      (top: 1in, left: 2in, right: 2in, bottom: 2in),
+      (top: 0.6in, left: 0.9in, right: 0.9in, bottom: 1.55in),
     footer: [
       #set align(center)
       #set text(32pt)
@@ -141,18 +141,18 @@
       #set align(center)
       #set text({ 32pt })
       #show: smallcaps
-      #v(50pt, weak: true)
+      #v(36pt, weak: true)
       #if it.numbering != none {
         numbering("I.", deepest)
         h(7pt, weak: true)
       }
       #it.body
-      #v(35.75pt, weak: true)
+      #v(20pt, weak: true)
       #line(length: 100%)
     ] else if it.level == 2 [
       // Second-level headings are run-ins.
       #set text(style: "italic")
-      #v(32pt, weak: true)
+      #v(24pt, weak: true)
       #if it.numbering != none {
         numbering("i.", deepest)
         h(7pt, weak: true)
@@ -178,16 +178,18 @@
       row-gutter: 50pt,
       image(univ_logo, width: univ_logo_scale),
       {
+        set par(spacing: 0.3em)
         text(title_font_size, title)
-        v(8pt)
+        v(4pt)
         text(authors_font_size, emph(authors) +
             "   (" + departments + ") ")
       },
     )
   )
+  v(-24pt)
 
   // Start three column mode and configure paragraph properties.
-  show: columns.with(num_columns, gutter: 64pt)
+  show: columns.with(num_columns, gutter: 50pt)
   set par(justify: true, first-line-indent: 0em)
   set par(spacing: 0.65em)
 

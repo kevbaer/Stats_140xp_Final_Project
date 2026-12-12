@@ -4,6 +4,10 @@ author: "Kevin Baer, Mikey Chen, Connor Davidson, Molly Kim, Angie Sun"
 format: pdf
 ---
 
+```{r}
+knitr::opts_chunk$set(dev = "ragg_png")
+```
+
 ```{r, echo = FALSE, message = FALSE, warning = FALSE}
 # Data Read
 library(tidyverse)
@@ -14,7 +18,7 @@ library(sf)
 library(spdep)
 
 somalia <- read_excel(
-  "us-strikes-in-somalia-2007-to-present.xlsx",
+  "raw_data/us-strikes-in-somalia-2007-to-present.xlsx",
   sheet = "All US actions"
 ) |>
   clean_names() |>
@@ -24,7 +28,7 @@ somalia <- read_excel(
   mutate(country = "Somalia", .before = 1)
 
 pakistan <- read_excel(
-  "cia-and-us-military-drone-strikes-in-pakistan-2004-to-present.xlsx",
+  "raw_data/cia-and-us-military-drone-strikes-in-pakistan-2004-to-present.xlsx",
   sheet = "Drone strikes data"
 ) |>
   clean_names() |>
@@ -43,7 +47,7 @@ pakistan <- read_excel(
   select(-c(strike_link, x14, index))
 
 yemen <- read_excel(
-  "us-strikes-in-yemen-2002-to-present.xlsx",
+  "raw_data/us-strikes-in-yemen-2002-to-present.xlsx",
   sheet = "All US actions"
 ) |>
   clean_names() |>
@@ -70,11 +74,10 @@ all_strikes <- bind_rows(somalia, pakistan, yemen)
 # Geospatial Analysis
 
 ```{r}
-yemen_geojson <- st_read("yemen_admin1.geojson")
-pakistan_geojson <- st_read("pakistan_admin2.geojson")
-somalia_geojson <- st_read("somalia_admin2.geojson")
+yemen_geojson <- st_read("raw_data/yemen_admin1.geojson")
+pakistan_geojson <- st_read("raw_data/pakistan_admin2.geojson")
+somalia_geojson <- st_read("raw_data/somalia_admin2.geojson")
 ```
-
 
 ### Yemen Data
 
@@ -622,19 +625,38 @@ create_labeled_heatmap <- function(data, country, geographic_unit, region_col) {
 pakistan_heatmap <- create_labeled_heatmap(
   pakistan_map_final, "Pakistan", "district", "shapeName"
 )
-print(pakistan_heatmap)
 
 # Somalia
 somalia_heatmap <- create_labeled_heatmap(
   somalia_map_final, "Somalia", "district", "DISTRICT"
 )
-print(somalia_heatmap)
 
 # Yemen
 yemen_heatmap <- create_labeled_heatmap(
   yemen_map_final, "Yemen", "governorate", "adm1_name"
 )
-print(yemen_heatmap)
 ```
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
 
+pakistan_heatmap
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+
+somalia_heatmap
+```
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+
+yemen_heatmap
+```

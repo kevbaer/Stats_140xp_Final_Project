@@ -29,6 +29,7 @@ author:
         name: UCLA
 number-sections: true
 toc: true
+include: false
 abstract: |
   Too many civilians are killed via military strikes carried out by the United States Military. This paper aims to identify areas in three Middle Eastern countries (Yemen, Pakistan, and Somalia) where civilian casualties are clustered, as well as the types of strikes most likely to cause civilian casualties. This analysis is conducted using high-quality statistical analysis tools, including Analysis of Variance (ANOVA), Global Moran's I, Local Moran's I, and heatmap visualizations. This analysis allows the United States Military to have more insight into where these civilian casualties occur and what strikes cause them, giving the opportunity for improvement in civilian safety in the future.
 thanks: |
@@ -36,6 +37,10 @@ thanks: |
 format:
   hikmah-pdf: default
 ---
+
+```{r}
+knitr::opts_chunk$set(dev = "ragg_png")
+```
 
 # Introduction
 
@@ -60,9 +65,106 @@ One of the first instances of statistical analysis of civilian casualties was a 
 
 # Data Characteristics and Exploration
 
+```{r}
+#| message: false
+library(tidyverse)
+library(readxl)
+library(janitor)
+
+somalia <- read_excel(
+  "raw_data/us-strikes-in-somalia-2007-to-present.xlsx",
+  sheet = "All US actions"
+) |>
+  clean_names() |>
+  rename(ID = x1) |>
+  select(-c(strike_link, x19)) |>
+  mutate(date = as_date(date)) |>
+  mutate(country = "Somalia", .before = 1)
+
+pakistan <- read_excel(
+  "raw_data/cia-and-us-military-drone-strikes-in-pakistan-2004-to-present.xlsx",
+  sheet = "Drone strikes data"
+) |>
+  clean_names() |>
+  mutate(index = as.numeric(index)) |>
+  mutate(ID = str_glue("PAK{str_pad(index, 3, pad = '0')}"), .before = 1) |>
+  mutate(country = "Pakistan", .before = 1) |>
+  rename_with(~ str_remove(.x, "_reported")) |>
+  rename(
+    president_number = strike_id,
+    minimum_people_injured = minimum_injured,
+    maximum_people_injured = maximum_injured,
+    minimum_people_killed = minimum_total_people_killed,
+    maximum_people_killed = maximum_total_people_killed,
+  ) |>
+  mutate(date = as_date(date)) |>
+  select(-c(strike_link, x14, index))
+
+yemen <- read_excel(
+  "raw_data/us-strikes-in-yemen-2002-to-present.xlsx",
+  sheet = "All US actions"
+) |>
+  clean_names() |>
+  rename_with(~ str_remove(.x, "_reported")) |>
+  rename(
+    ID = strike_id,
+    confirmed_possible_us_strike = confirmed_possible_us_attack,
+    minimum_strikes = minimum_number_of_strikes,
+    maximum_strikes = maximum_number_of_strikes,
+    air_strike = air_operation,
+    strike_type = type_of_attack
+  ) |>
+  mutate(
+    date = as_date(date),
+    country = "Yemen",
+    .before = 1
+  ) |>
+  select(-c(strike_link, x20))
+
+all_strikes <- bind_rows(somalia, pakistan, yemen)
+
+all_strikes |> nrow()
+```
+
+```{r}
+all_strikes |> 
+  count(country)
+```
+
+```{r}
+all_strikes |> ncol()
+```
+
+```{r}
+all_strikes$date |> n_distinct()
+```
+
+```{r}
+all_strikes$location |> n_distinct()
+```
+
 Our combined dataset contains a total of 944 records from three countries: Pakistan (430), Somalia (190), and Yemen (324), with 21 fields in total. The dataset includes different types of variables, such as categorical variables for country, location, and strike type, numerical variables for casualty estimates, and dates for when each event occurred. We also looked at the number of unique values in each field. For example, there are 782 unique dates and 488 unique locations, which shows that some events occurred on the same dates or in the same locations. The way the locations were recorded, however, meant that some strikes took place in multiple locations, while some administrative divisions were recorded under differing romanizations. Hadhramaut Governorate in Yemen, for example, was romanized as Hadhramout and Hadramout.
 
 We also noticed a considerable amount of missing data, especially in variables such as strike type, area, and province. However, this is mainly because the three datasets were originally collected separately and do not all contain the same fields. For example, the area variable is only available for Pakistan, while the province is used for Yemen. Interestingly, the casualty-related variables have no missing values in the combined dataset. Overall, these differences are important to consider when comparing the three countries, since not all variables are recorded in the same way.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+all_strikes |>
+  mutate(year = floor_date(date, "year")) |>
+  count(country, year) |>
+  ggplot(aes(x = year, y = n, color = country)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  labs(
+    title = "Reported U.S. Strikes Over Time by Country",
+    x = "Year",
+    y = "Number of Reported Strikes",
+    color = "Country"
+  ) +
+  theme_minimal()
+```
 
 ![](images/strikes_over_time.png){fig-align="center" width="480"}
 
@@ -70,11 +172,70 @@ We can see how the strike frequency varies over time in each of the three countr
 
 Although not substantially discussed in this report, it's important to keep in mind the political leadership in the United States throughout these different periods, and how that may impact strike location and willingness to accept civilian casualties.
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+all_strikes |>
+  group_by(country) |>
+  summarize(
+    Total_Killed = sum(minimum_people_killed, na.rm = TRUE),
+    Civilians_Killed = sum(minimum_civilians_killed, na.rm = TRUE),
+    Children_Killed = sum(minimum_children_killed, na.rm = TRUE),
+    Total_Injured = sum(minimum_people_injured, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  pivot_longer(
+    cols = -country,
+    names_to = "casualty_type",
+    values_to = "count"
+  ) |>
+  mutate(
+    casualty_type = recode_values(
+      casualty_type,
+      "Total_Killed" ~ "Total Killed (Min)",
+      "Civilians_Killed" ~ "Civilians Killed (Min)",
+      "Children_Killed" ~ "Children Killed (Min)",
+      "Total_Injured" ~ "Total Injured (Min)"
+    )
+  ) |>
+  ggplot(aes(x = country, y = count, fill = casualty_type)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Casualties by Country (Min. Estimates)",
+    x = "Country",
+    y = "Number of People",
+    fill = "Casualty Category"
+  ) +
+  theme_minimal()
+```
+
 ![](images/barchart_eda.png){fig-align="center" width="480"}
 
 Using the minimum casualty estimates, it is evident that Pakistan had the highest number of casualties (and injuries) in all categories. This makes sense and aligns with the U.S. Strikes over time by Country graph, as Pakistan had the highest number of total attacks so it would be reasonable to expect the highest casualties there as well. Yemen had the second highest casualties in all categories, which also aligns with how the Strikes Overtime shows that it had the second-highest attacks. Finally, there were the least casualties across all categories in Somalia, which had the least total strike activity.
 
-One question that we considered was whether to use the min or max casualty projections in our analysis. We ended up using the maximum civilian casualty projection, to take a worst-case scenario approach.
+One question that we considered was whether to use the min or max casualty projections in our analysis. We ended up mostly using the maximum civilian casualty projection, to take a worst-case scenario approach.
+
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+all_strikes |>  
+  ggplot() +
+  aes(x = maximum_people_killed - minimum_people_killed,
+      fill = country) +
+  geom_bar() + 
+  theme_bw(base_size = 16, base_family = "Barlow") +
+  facet_wrap(~country, ncol = 1) +
+  scale_x_continuous(expand = expansion(mult = c(0.02, 0.02))) +
+  scale_y_sqrt() +
+  theme(legend.position = "none", 
+        strip.background = element_rect(fill = "#ffc517")) +
+  scale_fill_manual(values = c("#5c4cfb","#2db25f","#d65616")) +
+  labs(title = "How Different are the Min and Max Death Projections?",
+       y = NULL,
+       x = "Max Deaths - Min Deaths")
+```
 
 ![](images/min_max_differences.png){fig-align="center" width="480"}
 
@@ -86,21 +247,187 @@ This was done after analysis of whether the projections were roughly equal acros
 
 ## Methods
 
-To compare civilian casualties across strike types, we analyzed the 397 strikes in Somalia and
-Yemen that the source records as confirmed U.S. strikes. Pakistan was excluded because its
-dataset does not record strike type. Strikes recorded only as possible U.S. strikes were also
-excluded, because confirmation status overlapped heavily with strike type: 107 of the 125
-crewed airstrike records were unconfirmed. Using the first attack type listed for each strike, we
-grouped the roughly 50 recorded descriptions into four types: drone strikes, air or drone strikes
-with an unspecified platform, crewed air or missile strikes, and ground or joint operations. The
-response was the minimum reported number of civilians killed per strike. We fit the planned one-way ANOVA and checked its assumptions with residual plots, the Shapiro–Wilk test and
-Levene’s test. Because the casualty counts were mostly zeros with a few very large values,
-we also used methods that do not assume normality or equal variances: Welch’s ANOVA,
-the Kruskal–Wallis test, and permutation F tests with 5,000 shuffles of the strike-type labels,
-one of which shuffled labels only within each country. Pairwise differences were assessed with
-Wilcoxon rank-sum tests with Holm-adjusted p-values.
+```{r}
+#| message: false
+library(car)
+library(broom)
+library(knitr)
+
+set.seed(140)  # permutation tests below are reproducible
+
+# Tables: plain pandoc tables (no forced wrapping), blanks instead of NA
+options(knitr.table.format = "simple", knitr.kable.NA = "")
+
+# p-value formatters: fmt_p() for text ("p = 0.012"), fmt_p_tab() for tables ("0.012")
+fmt_p_tab <- function(p) {
+  if_else(p < 0.001, "< 0.001", formatC(p, format = "f", digits = 3))
+}
+fmt_p <- function(p) {
+  if_else(p < 0.001, "p < 0.001", paste0("p = ", formatC(p, format = "f", digits = 3)))
+}
+
+# Short strike-type labels for wide tables
+short_names <- c(
+  "Drone strike" = "Drone",
+  "Air or drone (unspecified)" = "Air or drone (unspec.)",
+  "Crewed air or missile strike" = "Crewed air / missile",
+  "Ground or joint operation" = "Ground / joint"
+)
+
+# First-listed type: text before the first line break, minus any ", Possible ..." tail
+classify_strike <- function(x) {
+  first <- str_to_lower(str_squish(str_extract(x, "^[^\n]+")))
+  first <- str_remove(first, ",\\s*possible.*$")
+  case_when(
+    str_detect(first, "air or drone|drone or air") ~ "Air or drone (unspecified)",
+    str_detect(first, "drone") ~ "Drone strike",
+    str_detect(first, "ground") ~ "Ground or joint operation",
+    str_detect(first, "airstrike|air strike|ac-130|helicopter|cruise|naval") ~
+      "Crewed air or missile strike"
+  )
+}
+
+group_levels <- c(
+  "Drone strike", "Air or drone (unspecified)",
+  "Crewed air or missile strike", "Ground or joint operation"
+)
+
+somalia_yemen <- all_strikes |>
+  filter(country != "Pakistan") |>
+  mutate(
+    first_type = str_squish(str_extract(strike_type, "^[^\n]+")),
+    strike_group = factor(classify_strike(strike_type), levels = group_levels),
+    country = factor(country)
+  )
+
+# Main analysis sample: confirmed U.S. strikes only
+strikes <- somalia_yemen |>
+  filter(confirmed_possible_us_strike == "Confirmed")
+
+# Every record has a group and a response value
+stopifnot(!anyNA(somalia_yemen$strike_group), !anyNA(strikes$minimum_civilians_killed))
+
+crewed <- filter(somalia_yemen, strike_group == "Crewed air or missile strike")
+crewed_total <- nrow(crewed)
+crewed_possible <- sum(crewed$confirmed_possible_us_strike == "Possible")
+
+strikes |> 
+  nrow()
+```
+
+```{r}
+# Descriptive statistics by strike type
+desc <- strikes |>
+  group_by(strike_group) |>
+  summarise(
+    n = n(),
+    mean = mean(minimum_civilians_killed),
+    sd = sd(minimum_civilians_killed),
+    median = median(minimum_civilians_killed),
+    max = max(minimum_civilians_killed),
+    pct_any = 100 * mean(minimum_civilians_killed > 0)
+  )
+
+# Planned one-way ANOVA and its assumption checks
+anova_fit <- aov(minimum_civilians_killed ~ strike_group, data = strikes)
+anova_tab <- tidy(anova_fit)
+eta_sq <- anova_tab$sumsq[1] / sum(anova_tab$sumsq)
+
+shapiro <- shapiro.test(residuals(anova_fit))
+sd_ratio <- max(desc$sd) / min(desc$sd)
+levene <- leveneTest(minimum_civilians_killed ~ strike_group, data = strikes, center = mean)
+
+# Permutation F test: the ANOVA F statistic for strike type (after country, if a
+# block is given), with the p-value from shuffling the strike-type labels
+# (only within each country, if a block is given)
+f_stat <- function(y, g, block = NULL) {
+  fit <- if (is.null(block)) lm(y ~ g) else lm(y ~ block + g)
+  tail(anova(fit)[["F value"]], 2)[1]
+}
+
+perm_test <- function(y, g, block = NULL, B = 5000) {
+  observed <- f_stat(y, g, block)
+  permuted <- replicate(B, {
+    g_star <- if (is.null(block)) sample(g) else {
+      idx <- ave(seq_along(g), block, FUN = function(i) i[sample.int(length(i))])
+      g[idx]
+    }
+    f_stat(y, g_star, block)
+  })
+  list(statistic = observed, p.value = (sum(permuted >= observed) + 1) / (B + 1))
+}
+
+y <- strikes$minimum_civilians_killed
+g <- strikes$strike_group
+
+# Tests that do not rely on normality / equal variances
+welch <- oneway.test(minimum_civilians_killed ~ strike_group, data = strikes, var.equal = FALSE)
+kw <- kruskal.test(minimum_civilians_killed ~ strike_group, data = strikes)
+perm <- perm_test(y, g)
+perm_country <- perm_test(y, g, block = strikes$country)
+any_civ <- fisher.test(table(g, y > 0), simulate.p.value = TRUE, B = 10000)
+
+# Pairwise follow-ups
+wilcox_pairs <- pairwise.wilcox.test(y, g, p.adjust.method = "holm", exact = FALSE)
+tukey <- TukeyHSD(anova_fit)
+
+# Sensitivity checks
+# (a) include strikes marked only as "Possible" U.S. strikes
+kw_all <- kruskal.test(minimum_civilians_killed ~ strike_group, data = somalia_yemen)
+perm_all <- perm_test(somalia_yemen$minimum_civilians_killed, somalia_yemen$strike_group)
+# (b) drop the single deadliest strike
+top_strike <- strikes |> slice_max(minimum_civilians_killed, n = 1)
+strikes_drop <- strikes |> filter(ID != top_strike$ID)
+kw_drop <- kruskal.test(minimum_civilians_killed ~ strike_group, data = strikes_drop)
+perm_drop <- perm_test(strikes_drop$minimum_civilians_killed, strikes_drop$strike_group)
+```
+
+To compare civilian casualties across strike types, we analyzed the 397 strikes in Somalia and Yemen that the source records as confirmed U.S. strikes. Pakistan was excluded because its dataset does not record strike type. Strikes recorded only as possible U.S. strikes were also excluded, because confirmation status overlapped heavily with strike type: 107 of the 125 crewed airstrike records were unconfirmed. Using the first attack type listed for each strike, we grouped the roughly 50 recorded descriptions into four types: drone strikes, air or drone strikes with an unspecified platform, crewed air or missile strikes, and ground or joint operations. The response was the minimum reported number of civilians killed per strike. We fit the planned one-way ANOVA and checked its assumptions with residual plots, the Shapiro–Wilk test and Levene’s test. Because the casualty counts were mostly zeros with a few very large values, we also used methods that do not assume normality or equal variances: Welch’s ANOVA, the Kruskal–Wallis test, and permutation F tests with 5,000 shuffles of the strike-type labels, one of which shuffled labels only within each country. Pairwise differences were assessed with Wilcoxon rank-sum tests with Holm-adjusted p-values.
 
 ## Results
+
+```{r}
+#| message: false
+desc |>
+  kable(
+    digits = c(0, 0, 2, 2, 0, 0, 1),
+    col.names = c("Strike type", "n", "Mean", "SD", "Median", "Max",
+                  "% with 1+ civilian killed")
+  )
+```
+
+```{r}
+shapiro
+```
+
+```{r}
+anova_tab
+```
+
+```{r}
+eta_sq
+```
+
+```{r}
+kw
+```
+
+```{r}
+perm
+```
+
+```{r}
+perm_country
+```
+
+```{r}
+welch
+```
+
+```{r}
+unspec <- "Air or drone (unspecified)"
+desc$pct_any[desc$strike_group != unspec]
+```
 
 | Strike type                  | Strikes | Mean | Max | \% killing 1+ civilian |
 |:-----------------------------|:-------:|:----:|:---:|:----------------------:|
@@ -113,34 +440,198 @@ Wilcoxon rank-sum tests with Holm-adjusted p-values.
 
 For every strike type, the median strike reported no civilian deaths. The share of strikes that killed at least one civilian ranged from 1.8% for air or drone strikes with an unspecified platform to 27.8% for crewed air or missile strikes. The ANOVA assumptions were not met: the residuals were strongly non-normal (Shapiro–Wilk W = 0.25, p \< 0.001), and the largest group standard deviation was about 20 times the smallest. The planned ANOVA found a difference in mean civilian deaths across strike types, F(3, 393) = 9.67, p \< 0.001, $\eta^2$ = 0.069, meaning strike type explained about 7% of the variation. Methods that do not rely on those assumptions agreed that strike types differ (Kruskal–Wallis $\chi^2$(3) = 30.35, p \< 0.001; permutation test p = 0.002; within-country permutation test p = 0.004). However, Welch's ANOVA, which allows unequal variances, was not significant, F(3, 42.3) = 2.47, p = 0.075. In pairwise tests, strikes with an unspecified platform killed fewer civilians than each of the other three types (all Holm-adjusted p \< 0.001), while drone strikes, crewed air or missile strikes, and ground or joint operations could not be distinguished from one another (smallest adjusted p = 0.129). The highest average, 3.67 civilians per crewed air or missile strike, came from only 18 strikes and was driven largely by the December 2009 strike in Al Majala, Yemen (44 civilians killed). Conclusions were unchanged when unconfirmed strikes were included (permutation test p = 0.021) and when that strike was removed (p = 0.008); the Kruskal–Wallis test gave p \< 0.001 in both cases.
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+
+s <- 16 / 11
+ggplot(strikes, aes(x = strike_group, y = minimum_civilians_killed)) +
+    geom_boxplot(outlier.shape = NA, fill = "#E5F1FB", colour = "#2774AE",
+                 width = 0.6, linewidth = 0.5 * s) +
+    geom_jitter(width = 0.2, height = 0, alpha = 0.35, size = 1.5 * s, colour = "#005587") +
+    geom_point(data = desc, aes(y = mean), shape = 23, size = 3.2 * s,
+               fill = "#FFD100", colour = "black") +
+    scale_y_continuous(trans = "log1p", breaks = c(0, 1, 2, 5, 10, 20, 40)) +
+    scale_x_discrete(labels = scales::label_wrap(16)) +
+    labs(x = NULL, y = "Minimum civilians killed\nper strike") +
+    theme_minimal(base_size = 16) +
+    theme(panel.grid.minor = element_blank())
+```
+
 ![Minimum reported civilians killed per strike by strike type (confirmed U.S. strikes in Somalia and Yemen).](images/anova_strike_type.png){fig-align="center" width="480"}
 
 ------------------------------------------------------------------------
 
 # Which Areas in each Country were most likely to see greater Civilian Casualties?
 
+```{r}
+#| message: false
+library(sf)
+library(spdep)
+
+yemen_geojson <- st_read("raw_data/yemen_admin1.geojson", quiet = TRUE)
+pakistan_geojson <- st_read("raw_data/pakistan_admin2.geojson", quiet = TRUE)
+somalia_geojson <- st_read("raw_data/somalia_admin2.geojson", quiet =TRUE)
+
+yemen_governorates <- matrix(c(rep("Abyan", 9),
+                            rep("Ad Dali'", 9), 
+                            rep("Aden", 9),
+                            rep("Al Bayda", 4), "Badya", "Bayda", rep("Al Bayda", 3),
+                            rep("Al Hodeidah", 9),
+                            rep("Al Jawf", 8), "Jawf",
+                            rep("Al Maharah", 9),
+                            rep("Al Mahwit", 9),
+                            rep("Amran", 9),
+                            rep("Dhamar", 8), "Damar", 
+                            rep("Hadramawt", 5), "Hadramout", "Hadaramout", "Hadhramout", "Hadramawt",
+                            rep("Hajjah", 9),
+                            rep("Ibb", 9),
+                            rep("Lahj", 8), "Lahij",
+                            rep("Ma'rib", 6), "Marib", "Mareb", "Ma'rib",
+                            rep("Raymah", 9),
+                            rep("Sa'dah", 8), "Saada",
+                            rep("Sana'a", 8), "Sanaa", 
+                            rep("Sana'a City", 9),
+                            rep("Shabwah", 2), "Shabwa", rep("Shabwah", 6),
+                            rep("Socotra", 9),
+                            rep("Ta'iz", 8), "^-"),
+                          ncol = 9,
+                          byrow = TRUE)
+
+unknown_dates <- as.Date(c("2017-03-31", "2017-04-24", "2017-09-16", "2017-10-19", "2018-01-29",
+                           "2018-02-28", "2018-04-30", "2018-06-23", "2018-06-30", "2018-08-14"))
+
+# 2017-03-31 <- Abyan				
+# 2017-04-24 <- Hadramawt				
+# 2017-09-16 <- Ma'rib				
+# 2017-10-19 <- Al Bayda	 			
+# 2018-01-29 <- Al Bayda				
+# 2018-02-28 <- Al Bayda				
+# 2018-04-30 <- Hadramawt				
+# 2018-06-23 <- Al Bayda				
+# 2018-06-30 <- Shabwah 				
+# 2018-08-14 <- Shabwah
+
+for (i in 1:nrow(yemen_governorates)) {
+        matches <- grepl(paste(yemen_governorates[i,], collapse = "|"), yemen$province)
+        yemen$province[matches] <- yemen_governorates[i,1]
+}
+
+yemen <- yemen |> rename(Governorate = province)
+
+yemen[yemen$date %in% unknown_dates & yemen$Governorate == "Unknown","Governorate"] <- c("Abyan", "Hadramawt", "Ma'rib", "Al Bayda", "Al Bayda", "Al Bayda", "Hadramawt", "Al Bayda", "Shabwah", "Shabwah")
+```
+
 ## Methods
 
-To determine which areas in each country experienced high civilian casualties, we conducted
-three separate country-level spatial autocorrelation analyses for Pakistan, Somalia, and Yemen.
-We analyzed each country separately because they are not geographically contiguous and the
-datasets record subnational geographies differently.
+To determine which areas in each country experienced high civilian casualties, we conducted three separate country-level spatial autocorrelation analyses for Pakistan, Somalia, and Yemen. We analyzed each country separately because they are not geographically contiguous and the datasets record subnational geographies differently.
 
-For each country, we constructed a spatial correlation framework by comparing a region’s own
-outcome (first drone strike counts, and subsequently civilian casualty counts) as the response
-variable against the weighted average of those same outcomes in its immediate neighboring
-regions, which serves as the spatially lagged explanatory term. Neighbors are defined using a
-row-standardized, first-order Queen contiguity matrix, which assigns equal weights to all bordering regions within the same country. This spatial structure is encompassed by the following
-steps. We first applied Global Moran’s I to test whether drone strikes exhibit spatial autocorrelation across neighboring regions, and then apply Global Moran’s I to civilian casualties to evaluate whether similar casualty levels cluster geographically, such as whether high casualties
-lie near high casualties in neighboring regions, and vice versa for low casualties. Finally, we
-used Local Indicators of Spatial Association (Local Moran’s I) on civilian casualties to pinpoint
-specific high-casualty hotspot regions surrounded by similar high-casualty neighbors.
+For each country, we constructed a spatial correlation framework by comparing a region’s own outcome (first drone strike counts, and subsequently civilian casualty counts) as the response variable against the weighted average of those same outcomes in its immediate neighboring regions, which serves as the spatially lagged explanatory term. Neighbors are defined using a row-standardized, first-order Queen contiguity matrix, which assigns equal weights to all bordering regions within the same country. This spatial structure is encompassed by the following steps. We first applied Global Moran’s I to test whether drone strikes exhibit spatial autocorrelation across neighboring regions, and then apply Global Moran’s I to civilian casualties to evaluate whether similar casualty levels cluster geographically, such as whether high casualties lie near high casualties in neighboring regions, and vice versa for low casualties. Finally, we used Local Indicators of Spatial Association (Local Moran’s I) on civilian casualties to pinpoint specific high-casualty hotspot regions surrounded by similar high-casualty neighbors.
 
 ## Results
 
 ### Yemen
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+yemen_total <- yemen |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+yemen_bush <- yemen |>
+          filter(date < "2009-1-20") |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+          
+yemen_obama <- yemen |>
+          filter(date >= "2009-1-20", date < "2017-1-20") |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+yemen_trump <- yemen |>
+          filter(date >= "2017-1-20") |>
+          group_by(Governorate) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+yemen_total_map <- left_join(yemen_geojson,
+  yemen_total,
+  by = c("adm1_name" = "Governorate")) |>
+          mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
+
+ggplot(data = yemen_total_map) +
+  geom_sf(aes(fill = `Drone Strikes`)) +
+  scale_fill_gradient2(
+    low = "yellow",
+    high = "red",
+    midpoint = 0, # Crucial: defines the zero/center anchor
+    guide = "colourbar",
+    name = "Strikes"
+  ) +
+  labs(title = "U.S. Strikes in Yemen by Governorate") +
+  theme_minimal()
+```
+
 ![Strike Locations in Yemen](images/geospatial_yemen_strikes.png){fig-align="center" width="480"}
+
+```{r}
+#| warning: false
+neighbors <- poly2nb(yemen_geojson, queen = TRUE)
+
+weights <- nb2listw(neighbors, style = "W", zero.policy = TRUE)
+
+moran.test(yemen_total_map$`Drone Strikes`, weights, zero.policy = TRUE)
+```
 
 Under complete spatial randomness, the expected Global Moran's I is -0.05. Our observed test statistic of 0.41 is substantially higher than this baseline, indicating strong positive spatial clustering of drone strikes.
 
@@ -150,9 +641,116 @@ Under complete spatial randomness, the expected Global Moran's I is -0.05. Our o
 
 The resulting p-value of 0.0004 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering.
 
+```{r}
+moran.mc(yemen_total_map$`Drone Strikes`, weights, nsim = 999, zero.policy = TRUE)
+```
+
 To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.004 and confirming the robustness of our conclusion.
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+#| warning: false
+library(ggrepel)
+
+yemen_map_final <- yemen_geojson |>
+  left_join(yemen_total, by = c("adm1_name" = "Governorate"))
+
+create_labeled_heatmap <- function(data, country, geographic_unit, region_col) {
+  top_regions <- data |>
+    filter(!is.na(`Maximum Civilians Killed`)) |>
+    arrange(desc(`Maximum Civilians Killed`)) |>
+    slice_head(n = 3)
+
+  label_points <- st_point_on_surface(top_regions) |>
+    st_transform(4326)
+
+  label_coords <- label_points |>
+    mutate(
+      lon = st_coordinates(label_points)[, 1],
+      lat = st_coordinates(label_points)[, 2],
+      label = paste0(.data[[region_col]], "\n", `Maximum Civilians Killed`)
+    ) |>
+    st_drop_geometry()
+
+  ggplot() +
+    geom_sf(
+      data = data,
+      aes(fill = `Maximum Civilians Killed`),
+      color = "white",
+      linewidth = 0.15
+    ) +
+    ggrepel::geom_text_repel(
+  data = label_coords,
+  aes(x = lon, y = lat, label = label),
+  color = "black",
+  size = 3.5,
+  fontface = "bold",
+  box.padding = 0.6,
+  point.padding = 0.3,
+  force = 3,
+  max.overlaps = Inf,
+  min.segment.length = 0,
+  segment.color = "grey10",
+  segment.size = 0.45,
+  segment.alpha = 1,
+  bg.color = "white",
+  bg.r = 0.18
+) +
+    scale_fill_gradient(
+      low = "#fff5eb",
+      high = "#a50f15",
+      trans = "sqrt",
+      na.value = "grey85",
+      name = "Maximum reported\ncivilian fatalities"
+    ) +
+    coord_sf(crs = 4326) +
+    labs(
+      title = paste("Civilian Fatalities in", country),
+      subtitle = paste("Maximum reported fatalities by", geographic_unit),
+      caption = paste0(
+        "Regional totals sum maximum reported estimates.\n",
+        "Gray areas have no matched strike records."
+      )
+    ) +
+    theme_void() +
+    theme(
+      plot.title = element_text(size = 16, face = "bold"),
+      plot.subtitle = element_text(size = 11),
+      plot.caption = element_text(
+        size = 8,
+        color = "grey15",
+        hjust = 0.5,
+        lineheight = 1.1
+      ),
+      legend.position = "right"
+    )
+}
+
+ create_labeled_heatmap(
+  yemen_map_final, "Yemen", "governorate", "adm1_name"
+)
+```
+
 ![Casualty Locations in Yemen](Heatmap_Report_Documents/yemen_heatmap_hq.png){fig-align="center" width="480"}
+
+```{r}
+#| warning: false
+
+set.seed(11)
+
+nb_yemen <- poly2nb(yemen_total_map, queen = TRUE)
+weights_yemen <- nb2listw(nb_yemen, style = "W", zero.policy = TRUE)
+
+# Global + Local Moran on Civilian Casualties (Yemen)
+moran_civ_yemen <- moran.mc(yemen_total_map$`Maximum Civilians Killed`, weights_yemen, nsim = 999, zero.policy = TRUE)
+moran_civ_yemen
+```
+
+```{r}
+mean(yemen_total_map$`Maximum Civilians Killed`)
+```
 
 Turning to the spatial correlation of civilian casualties, the Global Moran's test yields a p-value of 0.048, which is statistically significant at the 5% level.
 
@@ -163,6 +761,30 @@ Turning to the spatial correlation of civilian casualties, the Global Moran's te
 Because the p-value of 0.048 falls below our 0.05 significance threshold, we reject the null hypothesis and conclude that there is statistically significant positive spatial clustering of civilian casualties.
 
 While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each governorate, we examine both its local p-value and local I statistic against the national mean of 14.68 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the governorate and its neighbors share similar casualty levels: if the governorate's casualties exceed the national mean of 14.68, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a governorate differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+```{r}
+local_yemen <- localmoran(yemen_total_map$`Maximum Civilians Killed`, weights_yemen, zero.policy = TRUE)
+
+yemen_total_map <- yemen_total_map |>
+  mutate(
+    local_I = local_yemen[, "Ii"],
+    local_p = local_yemen[, "Pr(z != E(Ii))"],
+    lag_civ = lag.listw(weights_yemen, `Maximum Civilians Killed`, zero.policy = TRUE),
+    cluster = case_when(
+      local_p > 0.05 ~ "Not Significant",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ > mean(lag_civ) ~ "High-High (Hotspot)",
+      `Maximum Civilians Killed` < mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "Low-Low (Coldspot)",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "High-Low (Outlier)",
+      TRUE ~ "Low-High (Outlier)"
+    )
+  )
+
+yemen_total_map |>
+  st_drop_geometry() |>
+  filter(local_p <= 0.05) |>
+  select(adm1_name, `Drone Strikes`, `Minimum Civilians Killed`, `Maximum Civilians Killed`, local_I, local_p, cluster) |>
+  arrange(desc(`Maximum Civilians Killed`))
+```
 
 -   Abyan: With a local p-value below 0.05 and a positive local I, Abyan is classified as a High-High hotspot. It experienced high casualties itself, reaching the national maximum of 146 civilians killed, while also bordering other high-casualty neighbors.
 
@@ -176,9 +798,112 @@ Taken together, these Local Moran's I results pinpoint southern Yemen as the pri
 
 ### Pakistan
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+pakistan_districts <- matrix(c(rep("South Waziristan", 3),
+                              rep("North Waziristan", 3), 
+                              rep("Bajaur", 2), "Bajaur Agency",
+                              rep("Bannu", 2), "Bannu Frontier Agency",
+                              "Kurram", "Kurram Agency", "Kurram",
+                              rep("Orakzai", 2), "Orakzai Agency",
+                              rep("Khyber", 2), "Khyber Agency",
+                              "Hangu", "Khyber Pakhtunkhwa province", "Hangu district",
+                              "Lower Dir", "Lower Dir", "ShawalPalgai area, Thesil Makin",
+                              rep("Nushki", 2), "Balochistan"),
+                             ncol = 3,
+                             byrow = TRUE)
+
+for (i in 1:nrow(pakistan_districts)) {
+        matches <- grepl(paste(pakistan_districts[i,], collapse = "|"), pakistan$area)
+        pakistan$area[matches] <- pakistan_districts[i,1]
+        if (i == 1) {
+               pakistan$area <- gsub("^South", "South", pakistan$area, fixed = TRUE)   
+        }
+}
+
+pakistan <- pakistan |> rename(District = area)
+
+pakistan_total <- pakistan |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+pakistan_bush <- pakistan |>
+          filter(date < "2009-1-20") |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+          
+pakistan_obama <- pakistan |>
+          filter(date >= "2009-1-20", date < "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+pakistan_trump <- pakistan |>
+          filter(date >= "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Drone Strikes` = n(),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+pakistan_total_map <- left_join(pakistan_geojson,
+  pakistan_total,
+  by = c("shapeName" = "District")) |>
+          mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
+
+ggplot(data = pakistan_total_map) +
+  geom_sf(aes(fill = `Drone Strikes`)) +
+  scale_fill_gradient2(
+    low = "yellow",
+    high = "red",
+    midpoint = 0, # Crucial: defines the zero/center anchor
+    guide = "colourbar",
+    name = "Strikes"
+  ) +
+  labs(title = "U.S. Strikes in Pakistan by District") +
+  theme_minimal()
+```
+
 Note: All operations conducted in Pakistan were done via drone strike, utilizing either the MQ-1 "Predator" or MQ-9 "Reaper."
 
 ![Strike Locations in Pakistan](images/geospatial_pakistan_strikes.png){fig-align="center" width="480"}
+
+```{r}
+neighbors <- poly2nb(pakistan_geojson, queen = TRUE)
+
+weights <- nb2listw(neighbors, style = "W", zero.policy = TRUE)
+
+moran.test(pakistan_total_map$`Drone Strikes`, weights, zero.policy = TRUE)
+```
 
 Under complete spatial randomness, the expected Global Moran's I is -0.0008. Our observed test statistic of 0.099 is higher than this baseline, indicating positive spatial clustering of drone strikes in Pakistan.
 
@@ -188,9 +913,31 @@ Under complete spatial randomness, the expected Global Moran's I is -0.0008. Our
 
 The resulting p-value \< 0.00001 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering in Pakistan drone strikes.
 
+```{r}
+moran.mc(pakistan_total_map$`Drone Strikes`, weights, nsim = 999, zero.policy = TRUE)
+```
+
 To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.025 and confirming the robustness of our conclusion.
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+#| warning: false
+pakistan_map_final <- pakistan_geojson |>
+  left_join(pakistan_total, by = c("shapeName" = "District"))
+
+create_labeled_heatmap(
+  pakistan_map_final, "Pakistan", "district", "shapeName"
+)
+```
+
 ![Casualty Locations in Pakistan](Heatmap_Report_Documents/pakistan_heatmap_hq.png){fig-align="center" width="480"}
+
+```{r}
+set.seed(1)
+moran.mc(pakistan_total_map$`Maximum Civilians Killed`, weights, nsim = 999, zero.policy = TRUE)
+```
 
 Turning to the spatial correlation of civilian casualties in Pakistan, the Global Moran's test yields a p-value of 0.025, which is statistically significant at the 5% level.
 
@@ -200,7 +947,34 @@ Turning to the spatial correlation of civilian casualties in Pakistan, the Globa
 
 Because the p-value of 0.025 falls below our 0.05 significance threshold, we reject the null hypothesis and conclude that there is statistically significant positive spatial clustering of civilian casualties.
 
-While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each district, we examine both its local p-value and local I statistic against the national district mean of roughly 6.1 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of roughly 6.1, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+```{r}
+local_pak <- localmoran(pakistan_total_map$`Maximum Civilians Killed`, weights, zero.policy = TRUE)
+pakistan_total_map <- pakistan_total_map |>
+  mutate(
+    local_I = local_pak[, "Ii"],
+    local_p = local_pak[, "Pr(z != E(Ii))"],
+    lag_civ = lag.listw(weights, `Maximum Civilians Killed`, zero.policy = TRUE),
+    cluster = case_when(
+      local_p > 0.05 ~ "Not Significant",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ > mean(lag_civ) ~ "High-High (Hotspot)",
+      `Maximum Civilians Killed` < mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "Low-Low (Coldspot)",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "High-Low (Outlier)",
+      TRUE ~ "Low-High (Outlier)"
+    )
+  )
+
+mean(pakistan_total_map$`Maximum Civilians Killed`, na.rm = TRUE)
+```
+
+While Global Moran's I confirms that spatial clustering exists overall, we use Local Moran's I to identify exactly where that clustering is occurring. To classify each district, we examine both its local p-value and local I statistic against the national district mean of roughly 7.6 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of roughly 7.6, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+```{r}
+pakistan_total_map |>
+  st_drop_geometry() |>
+  filter(local_p <= 0.05) |>
+  select(shapeName, `Drone Strikes`, `Minimum Civilians Killed`, `Maximum Civilians Killed`, local_I, local_p, cluster) |>
+  arrange(desc(`Maximum Civilians Killed`))
+```
 
 -   North Waziristan: With a local p-value well below 0.05 (5.83e-06) and a strongly positive local I (6.30), North Waziristan is classified as a High-High hotspot. It experienced high casualties itself, reaching the national maximum of 634 civilians killed, while also bordering other high-casualty neighbors.
 
@@ -218,7 +992,196 @@ Taken together, these Local Moran's I results pinpoint the former Federally Admi
 
 ### Somalia
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+somalia_geojson <- somalia_geojson[-c(1, 15),]
+
+somali_districts <- list(c("Adan Yabaal"),
+                         c("Afgooye", "Afgoye", "Elasha Biyaha", "Awdhegle", "Tortoroow", "Bariire", "Basra village", "25 kilometers west of Mogadishu", "50 kilometers west of Mogadishu", "Vicinity of Awdheegle, Lower Shabelle", "Vicinity of Basra", "Vicinity of Tortoroow", "Baled Amin, lower Shabelle", "Vicinity of Beled Amin South", "Bacaw"), 
+                         c("Afmadow", "Hayo", "Hayo, Garer, Bankajirow and Badmadow, Ras Kamboni", "Dhobley", "Juba", "50 kilometres north of Kismayo", "50 kilometres northwest of Kismayo, Lower Juba", "Vicinity of Awdeegle, 50 km west of Mogadishu", "Awdheegle, lower Shabelle region", "Vicinity of Wadajir"),
+                         c("Baardheere", "Abaq Xaluul"),
+                         c("Badhaadhe", "Ras Kamboni", "Waldena"), 
+                         c("Baidoa"),
+                         c("Baki"),
+                         c("Balcad", "Jamecco, Middle Shabelle"), 
+  c("Bandarbayla"),
+  c("Baraawe", "Barawe", "40 kilometres northeast of Kismayo"), 
+  c("Belet Weyne", "Vicinity of Shebeeley, Hiran Region", "Rural location, 23 miles east of Beledweyne, Hiran Region", "Vicinity of Shebeeley, Hiran Region, Somalia", "Vicinity of Hiran"), 
+  c("Belet Xaawo"),
+  c("Berbera"),
+  c("Borama"),
+  c("Bossaso"),
+  c("Bu'aale", "Vicinity of Dujuuma"), 
+  c("Bulo Burti", "Yasooman", "Raso Camp"), 
+  c("Burco"),
+  c("Burtinle"),
+  c("Buuhoodle"),
+  c("Buur Hakaba", "Near Lebede"), 
+  c("Cabudwaaq"),
+  c("Cadaado"),
+  c("Cadale"),
+  c("Caluula"),
+  c("Caynabo"),
+  c("Ceel Afweyn"),
+  c("Ceel Barde"),
+  c("Ceel Buur"),
+  c("Ceel Dheer"),
+  c("Ceerigaabo"),
+  c("Dhuusamarreeb", "Dusa Marreb"), 
+  c("Diinsoor", "Dinsoor", "Vicinity of Dheerow Sanle, Lower Shabelle", "Vicinity of Yaaq Braawe, Bay Region"), 
+  c("Doolow"),
+  c("El Waq"),
+  c("Eyl"),
+  c("Gabiley"),
+  c("Galdogob"),
+  c("Galkaacyo", "Galcayo, Galmudug"), 
+  c("Garbahaarey"),
+  c("Garowe"),
+  c("Hargeysa"),
+  c("Hobyo", "El Burr, Galmudug", "Vicinity of Debatscile"), 
+  c("Iskushuban", "Bargal", "Gumh", "Vicinity of Xiriiro, Bari region", "Ameyra village, Golis Mountains", "Golis Mountains"),
+  c("Jalalaqsi"),
+  c("Jamaame", "Kamsuuma", "40 kilometres northeast of Kismayo", "Vicinity of Araara, Lower Juba region", "Vicinity of Baqdaad, Lower Juba region", "Kobon", "Janaale, Lower Shabelle", "Vicinity of Janaale, 75 km southwest of Mogadishu", "Vicinity of Malayle, Lower Juba region", "Vicinity of Jamaame, Lower Juba Region", "Near Bangeeni", "Near Jamaame"), 
+  c("Jariiban"),
+  c("Jilib", "Jillib", "Vicinity of Jilib"), 
+  c("Jowhar"),
+  c("Kismayo", "Gaduug", "Luglaw", "Gaduud", "30 miles northwest of Kismayo", "51 kilometers northwest of Kismayo", "Northwest of Kismayo, lower Juba province", "Vicinity of Beer Xaani"), 
+  c("Kurtunwaarey", "Kunyo-Barow", "Kuntuwarey", "Jana Cabdalle", "Near Kunya Barrow, Lower Shabelle", "Vicinity of Kunya Barrow", "Kunyow Barrow, 250km southwest of Mogadishu", "Garowle, Lower Shabelle region", "Vicinity of Kunyo Barrow", "Near Kunyo Barrow", "near Qunyo Barrow", "Qunyo Barrow", "Vicinity of Qunyo Barrow"), 
+  c("Laas Caanood"),
+  c("Laasqoray", "26 miles southwest of Bosasso", "24 miles southwest of Bosasso"), 
+  c("Lughaye"),
+  c("Luuq"),
+  c("Marka", "Kunyo Barrow", "30 miles southwest of Mogadishu", "40 kilometers southwest of Mogadishu", "Vicinity of Gandarshe", "Vicinity of Gandarshe, Lower Shabelle Region", "Gandarshe, Lower Shabelle", "Caliyoow Barrow"), 
+  c("Mogadishu"),
+  c("Owdweyne"), 
+  c("Qandala"),
+  c("Qansax Dheere"),
+  c("Qardho"),
+  c("Qoryooley", "Hawai, Lower Shabelle", "Dar es Salam village, Lower Shabelle", "Leego, Lower Shabelle", "Idow Jalad, Lower Shabelle", "Mubarak, Lower Shabelle", "Vicinity of Leego, Bay Region", "Vicinity of Dara Salaam, Lower Shabelle Region", "Vicinity of Huley, Lower Shabelle region", "near Ugungi, Lower Shabelle"), 
+  c("Rab Dhuure"),
+  c("Saakow", "Sakow", "Vicinity of Saakow"), 
+  c("Sablaale", "Dugule"),
+  c("Sheikh"),
+  c("Taleex"),
+  c("Tayeeglow"),
+  c("Waajid"),
+  c("Wanle Weyne", "Balad Amin", "Gobanale", "Baledogle"), 
+  c("Xarardheere", "Haradere, Galmudug", "Vicinity of Quy Cad, Mudug", "Vicinity of Haradere, Galmudug", "Vicinity of Quy Cad, Near Debatscile, Mudug region"), 
+  c("Xudun"),
+  c("Xudur"),
+  c("Zeylac"))
+
+for (i in 1:length(somali_districts)) {
+        matches <- grepl(paste(somali_districts[[i]], collapse = "|"), somalia$location)
+        somalia$location[matches] <- somali_districts[[i]][1]
+}
+
+unknown_locations <- unique(somalia$location[!(somalia$location %in% somalia_geojson$DISTRICT)])
+
+locations <- c("Afgooye", "Jilib", "Jamaame", "Baardheere", "Diinsoor", "Jamaame", "Kismayo", "Marka",
+               "Diinsoor", "Afgooye", "Mogadishu", "Afgooye", "Kurtunwaarey", "Kurtunwaarey", "Afgooye", "Buur Hakaba",
+               "Qoryooley", "Bossaso", "Buur Hakaba", "Bossaso", "Afgooye", "Wanle Weyne", "Qoryooley", "Qoryooley")
+
+somalia[somalia$location %in% unknown_locations,]$location <- locations
+
+somalia <- somalia |> rename(District = location)
+
+somalia_total <- somalia |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+somalia_bush <- somalia |>
+          filter(date < "2009-1-20") |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+          
+somalia_obama <- somalia |>
+          filter(date >= "2009-1-20", date < "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+somalia_trump <- somalia |>
+          filter(date >= "2017-1-20") |>
+          group_by(District) |>
+          summarise(`Strikes` = sum(air_strike) + sum(drone_strike),
+                    `Air Strikes` = sum(air_strike),
+                    `Drone Strikes` = sum(drone_strike),
+                    `Minimum Strikes` = sum(minimum_strikes),
+                    `Maximum Strikes` = sum(maximum_strikes),
+                    `Minimum People Killed` = sum(minimum_people_killed),
+                    `Maximum People Killed` = sum(maximum_people_killed),
+                    `Minimum Civilians Killed` = sum(minimum_civilians_killed),
+                    `Maximum Civilians Killed` = sum(maximum_civilians_killed),
+                    `Minimum Children Killed` = sum(minimum_children_killed),
+                    `Maximum Children Killed` = sum(maximum_children_killed),
+                    `Minimum People Injured` = sum(minimum_people_injured),
+                    `Maximum People Injured` = sum(maximum_people_injured))
+
+somalia_total_map <- left_join(somalia_geojson,
+  somalia_total,
+  by = c("DISTRICT" = "District")) |>
+          mutate(across(where(is.numeric), ~ replace_na(.x, 0)))
+
+ggplot(data = somalia_total_map) +
+  geom_sf(aes(fill = `Strikes`)) +
+  scale_fill_gradient2(
+    low = "yellow",
+    high = "red",
+    midpoint = 0, # Crucial: defines the zero/center anchor
+    guide = "colourbar",
+    name = "Strikes"
+  ) +
+  labs(title = "U.S. Strikes in Somalia by District") +
+  theme_minimal()
+```
+
 ![Strike Locations in Somalia](images/geospatial_somalia_strikes.png){fig-align="center" width="480"}
+
+```{r}
+neighbors <- poly2nb(somalia_geojson, queen = TRUE)
+
+weights <- nb2listw(neighbors, style = "W", zero.policy = TRUE)
+
+moran.test(somalia_total_map$`Strikes`, weights, zero.policy = TRUE)
+```
 
 Under complete spatial randomness, the expected Global Moran's I is -0.0141. Our observed test statistic of 0.37 is substantially higher than this baseline, indicating strong positive spatial clustering of drone strikes across Somalia.
 
@@ -228,9 +1191,33 @@ Under complete spatial randomness, the expected Global Moran's I is -0.0141. Our
 
 The resulting p-value of \<0.00001 is highly significant, leading us to reject the null hypothesis and conclude that there is statistically significant positive spatial clustering in Somalia drone strikes.
 
+```{r}
+set.seed(1)
+moran.mc(somalia_total_map$`Strikes`, weights, nsim = 999, zero.policy = TRUE)
+```
+
 To check these findings for robustness, we ran an alternative test using a Monte Carlo simulation. This simulation agrees with the analytical results, yielding a statistically significant p-value of 0.002 and confirming the robustness of our conclusion.
 
+```{r}
+#| fig-width: 8
+#| fig-height: 6
+#| fig-dpi: 300
+#| warning: false
+somalia_map_final <- somalia_geojson |>
+  left_join(somalia_total, by = c("DISTRICT" = "District"))
+
+create_labeled_heatmap(
+  somalia_map_final, "Somalia", "district", "DISTRICT"
+)
+
+```
+
 ![Casualty Locations in Somalia](Heatmap_Report_Documents/somalia_heatmap_hq.png){fig-align="center" width="480"}
+
+```{r}
+set.seed(1)
+moran.mc(somalia_total_map$`Maximum Civilians Killed`, weights, nsim = 999, zero.policy = TRUE)
+```
 
 Turning to the spatial correlation of civilian casualties in Somalia, the Monte Carlo simulation of Global Moran's I yields a p-value of 0.058, which is only marginally significant. Because this p-value sits slightly above the standard 5% cutoff (though within a 10% threshold), it suggests weak overall spatial correlation of civilian casualties across the country.
 
@@ -240,7 +1227,36 @@ Turning to the spatial correlation of civilian casualties in Somalia, the Monte 
 
 Because the p-value of 0.058 fails to meet a strict 5% significance threshold, we cannot reject the null hypothesis at the 5% level, though the result provides marginal evidence at the 10% level of weak positive spatial clustering.
 
+```{r}
+local_somalia <- localmoran(somalia_total_map$`Maximum Civilians Killed`, weights, zero.policy = TRUE)
+
+somalia_total_map <- somalia_total_map |>
+  mutate(
+    local_I = local_somalia[, "Ii"],
+    local_p = local_somalia[, "Pr(z != E(Ii))"],
+    lag_civ = lag.listw(weights, `Maximum Civilians Killed`, zero.policy = TRUE),
+    cluster = case_when(
+      local_p > 0.05 ~ "Not Significant",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ > mean(lag_civ) ~ "High-High (Hotspot)",
+      `Maximum Civilians Killed` < mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "Low-Low (Coldspot)",
+      `Maximum Civilians Killed` > mean(`Maximum Civilians Killed`) & lag_civ < mean(lag_civ) ~ "High-Low (Outlier)",
+      TRUE ~ "Low-High (Outlier)"
+    )
+  )
+
+# Print national mean of Maximum Civilians Killed for LISA comparison
+mean(somalia_total_map$`Maximum Civilians Killed`)
+```
+
 While Global Moran's I evaluates whether broad spatial clustering exists overall, we use Local Moran's I to uncover localized pockets of clustering that may be masked in a national-level test. To classify each district, we examine both its local p-value and local I statistic against the national district mean of 1.78 civilian casualties. First, we check whether the local p-value is less than 0.05 to confirm statistical significance. For significant regions, a positive local I indicates that the district and its neighbors share similar casualty levels: if the district's casualties exceed the national mean of 1.78, it is classified as a High-High hotspot, whereas values below the mean indicate a Low-Low coldspot. Conversely, a negative local I indicates spatial outliers where a district differs from its neighbors, resulting in a High-Low classification if its casualties exceed the national mean, or a Low-High classification if its casualties fall below the mean.
+
+```{r}
+somalia_total_map |>
+  st_drop_geometry() |>
+  filter(local_p <= 0.05) |>
+  select(where(is.character), Strikes, `Minimum Civilians Killed`, `Maximum Civilians Killed`, local_I, local_p, cluster) |>
+  arrange(desc(`Maximum Civilians Killed`))
+```
 
 -   Jamaame (Lower Juba): With a local p-value below 0.0001 and a strongly positive local I (3.92), Jamaame is classified as a High-High hotspot. Across 8 strikes, it experienced high casualties itself, reaching the national maximum of 13 civilians killed (well above the national mean of 1.78), while also bordering other high-casualty neighbors.
 
@@ -269,6 +1285,8 @@ In the work presented above, we identify hotspots of civilian causalities throug
 Furthermore, by identifying which strike types result in the highest civilian casualties, we allow commanders to favor lower-impact options when possible, minimizing collateral damage. However, because of the limited data, we didn't show a significantly significant result. More research and data might provide an answer which could support the enactment of stricter oversight and authorization sign-offs before implementing higher-risk strike types.
 
 In the future we also wish to expand our work from one military conducting strikes and three countries of strike location for more data and greater generality of our outcomes. This might allow more statistically significant results for greater impact in the military and policy discussion around the prevention of civilian causalities.
+
+Military strikes are a controversial and difficult subject to work on, but our paper focuses on a goal everyone can get behind, that civilian casualties should be limited no matter what the other details are. Working on projects that have real-world impacts, those that can change lives, is a special opportunity for us to use our skills to create a better world. Data science is powerful, and therefore dangerous. We're grateful to have opportunities like this to use those skills for good and hope others follow in that path.
 
 # Appendix 1: Works Cited
 
